@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>1688 提取测试</title>
+    <style>
+        body { font-family: Arial, sans-serif; padding: 20px; max-width: 1200px; margin: 0 auto; }
+        .result { margin: 20px 0; padding: 15px; border: 1px solid #ddd; border-radius: 5px; }
+        .success { background: #d4edda; border-color: #c3e6cb; }
+        .error { background: #f8d7da; border-color: #f5c6cb; }
+        pre { background: #f5f5f5; padding: 10px; border-radius: 3px; overflow-x: auto; }
+        button { padding: 10px 20px; margin: 5px; cursor: pointer; }
+        #fileInput { margin: 10px 0; }
+    </style>
+</head>
+<body>
+    <h1>1688 数据提取测试工具</h1>
+    
+    <div>
+        <label for="fileInput">选择 1688 商品详情页 HTML 文件：</label>
+        <input type="file" id="fileInput" accept=".html,.htm" />
+    </div>
+    
+    <div>
+        <button onclick="runTest()">运行提取测试</button>
+        <button onclick="clearResults()">清空结果</button>
+    </div>
+    
+    <div id="results"></div>
+
+    <script>
+        // 读取 extract_detail.js 的内容
+        let extractScript = '';
+        
+        async function loadExtractScript() {
+            try {
+                const response = await fetch('/server/shared/js/extract_detail.js');
+                extractScript = await response.text();
+                console.log('提取脚本已加载');
+            } catch (e) {
+                console.error('加载提取脚本失败:', e);
+                alert('无法加载 extract_detail.js，请确保从项目根目录运行此测试');
+            }
+        }
+        
+        async function runTest() {
+            const fileInput = document.getElementById('fileInput');
+            const resultsDiv = document.getElementById('results');
+            
+            if (!fileInput.files.length) {
+                alert('请先选择 HTML 文件');
+                return;
+            }
+            
+            if (!extractScript) {
+                await loadExtractScript();
+                if (!extractScript) return;
+            }
+            
+            const file = fileInput.files[0];
+            const reader = new FileReader();
+            
+            reader.onload = async function(e) {
+                const htmlContent = e.target.result;
+                
+                // 创建 iframe 来加载 HTML
+                const iframe = document.createElement('iframe');
+                iframe.style.display = 'none';
+                iframe.srcdoc = htmlContent;
+                document.body.appendChild(iframe);
+                
+                // 等待 iframe 加载完成
+                await new Promise(resolve => {
+                    iframe.onload = resolve;
+                    setTimeout(resolve, 2000); // 备用超时
+                });
+                
+                try {
+                    // 在 iframe 中执行提取脚本
+                    const result = await iframe.contentWindow.eval(extractScript);
+                    
+                    // 显示结果
+                    const resultDiv = document.createElement('div');
+                    resultDiv.className = 'result success';
+                    resultDiv.innerHTML = `
+                        <h3>✅ 提取成功</h3>
+                        <h4>提取的数据：</h4>
+                        <pre>${JSON.stringify(result, null, 2)}</pre>
+                        <h4>调试信息：</h4>
+                        <pre>${JSON.stringify(result.debug || {}, null, 2)}</pre>
+                    `;
+                    resultsDiv.appendChild(resultDiv);
+                    
+                    // 保存到文件
+                    const blob = new Blob([JSON.stringify(result, null, 2)], { type: 'application/json' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = '1688_extracted_test.json';
+                    a.click();
+                    URL.revokeObjectURL(url);
+                    
+                } catch (error) {
+                    const resultDiv = document.createElement('div');
+                    resultDiv.className = 'result error';
+                    resultDiv.innerHTML = `
+                        <h3>❌ 提取失败</h3>
+                        <p><strong>错误信息：</strong></p>
+                        <pre>${error.message}</pre>
+                        <p><strong>堆栈跟踪：</strong></p>
+                        <pre>${error.stack}</pre>
+                    `;
+                    resultsDiv.appendChild(resultDiv);
+                } finally {
+                    // 清理 iframe
+                    setTimeout(() => {
+                        document.body.removeChild(iframe);
+                    }, 1000);
+                }
+            };
+            
+            reader.readAsText(file);
+        }
+        
+        function clearResults() {
+            document.getElementById('results').innerHTML = '';
+        }
+        
+        // 页面加载时预加载脚本
+        window.addEventListener('load', loadExtractScript);
+    </script>
+</body>
+</html>

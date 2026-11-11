@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI 选品台 — 页面布局方案展示</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #f3f4f6;
+      --surface: #ffffff;
+      --surface-2: #f8fafc;
+      --surface-3: #f1f5f9;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --divider: #f1f5f9;
+      --text: #0f172a;
+      --text-2: #475569;
+      --text-3: #94a3b8;
+      --primary: #2563eb;
+      --primary-weak: #eff6ff;
+      --primary-strong: #1d4ed8;
+      --success: #16a34a;
+      --success-weak: #dcfce7;
+      --warning: #d97706;
+      --warning-weak: #fef3c7;
+      --danger: #dc2626;
+      --danger-weak: #fee2e2;
+      --shadow-sm: 0 1px 2px 0 rgb(15 23 42 / 0.04), 0 1px 3px 0 rgb(15 23 42 / 0.04);
+      --shadow-md: 0 4px 6px -1px rgb(15 23 42 / 0.05), 0 2px 4px -2px rgb(15 23 42 / 0.05);
+      --shadow-lg: 0 10px 15px -3px rgb(15 23 42 / 0.08), 0 4px 6px -4px rgb(15 23 42 / 0.08);
+      --radius: 14px;
+      --radius-sm: 10px;
+      --radius-xs: 8px;
+      --space: 8px;
+      --sidebar-w: 230px;
+    }
+
+    [data-theme="dark"] {
+      --bg: #0b0f19;
+      --surface: #111827;
+      --surface-2: #1e293b;
+      --surface-3: #334155;
+      --border: #334155;
+      --border-strong: #475569;
+      --divider: #1e293b;
+      --text: #f8fafc;
+      --text-2: #cbd5e1;
+      --text-3: #64748b;
+      --primary: #3b82f6;
+      --primary-weak: #1e3a8a;
+      --primary-strong: #60a5fa;
+      --success: #22c55e;
+      --success-weak: #14532d;
+      --warning: #f59e0b;
+      --warning-weak: #78350f;
+      --danger: #f87171;
+      --danger-weak: #7f1d1d;
+      --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.25);
+      --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.35);
+      --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.45);
+    }
+
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+      line-height: 1.5;
+      transition: background 200ms ease, color 200ms ease;
+    }
+
+    .icon { width: 18px; height: 18px; stroke-width: 1.75; flex-shrink: 0; }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 9px 15px; border-radius: var(--radius-sm); font-size: 13px; font-weight: 600;
+      border: 1px solid transparent; background: var(--surface); color: var(--text);
+      border-color: var(--border-strong); transition: all 150ms ease; cursor: pointer; min-height: 36px;
+    }
+    .btn:hover { background: var(--surface-2); border-color: var(--primary); color: var(--primary); }
+    .btn.primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .btn.primary:hover { background: var(--primary-strong); border-color: var(--primary-strong); color: #fff; }
+    .btn.ghost { background: transparent; border-color: transparent; }
+    .btn.danger { color: var(--danger); background: var(--danger-weak); border-color: color-mix(in srgb, var(--danger) 20%, transparent); }
+    .btn.danger:hover { background: var(--danger); color: #fff; }
+    .btn.sm { padding: 6px 10px; font-size: 12px; min-height: 28px; }
+    .btn.xs { padding: 4px 8px; font-size: 11px; min-height: 24px; }
+
+    input, select, textarea {
+      background: var(--surface); border: 1px solid var(--border-strong); color: var(--text);
+      border-radius: var(--radius-sm); padding: 8px 11px; font-size: 13px; width: 100%;
+      transition: border-color 150ms, box-shadow 150ms; min-height: 34px; font-family: inherit;
+    }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-weak); }
+    input::placeholder { color: var(--text-3); }
+
+    .badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+    .badge.idle { background: var(--surface-3); color: var(--text-2); }
+    .badge.running { background: var(--warning-weak); color: var(--warning); }
+    .badge.done { background: var(--success-weak); color: var(--success); }
+    .badge.listed { background: var(--primary-weak); color: var(--primary); }
+
+    /* App shell */
+    .app { display: flex; height: 100vh; overflow: hidden; }
+    .sidebar {
+      width: var(--sidebar-w); background: var(--surface); border-right: 1px solid var(--border);
+      display: flex; flex-direction: column; padding: 16px 12px; flex-shrink: 0;
+    }
+    .logo {
+      display: flex; align-items: center; gap: 10px; padding: 0 6px 18px; border-bottom: 1px solid var(--divider);
+      margin-bottom: 12px; font-weight: 800; font-size: 18px;
+    }
+    .logo-mark {
+      width: 32px; height: 32px; border-radius: 9px;
+      background: linear-gradient(135deg, var(--primary), var(--accent));
+      display: flex; align-items: center; justify-content: center; color: #fff; font-size: 15px;
+    }
+    .nav { display: flex; flex-direction: column; gap: 4px; flex: 1; }
+    .nav-item {
+      display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--radius-sm);
+      color: var(--text-2); font-weight: 500; border: none; background: transparent; cursor: pointer;
+      transition: all 150ms ease; text-align: left; min-height: 40px;
+    }
+    .nav-item:hover { background: var(--surface-2); color: var(--text); }
+    .nav-item.active { background: var(--primary-weak); color: var(--primary); font-weight: 600; }
+    .sidebar-footer { padding-top: 12px; border-top: 1px solid var(--divider); }
+
+    .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+    .topbar {
+      height: 60px; background: var(--surface); border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; padding: 0 24px;
+      flex-shrink: 0;
+    }
+    .topbar h1 { font-size: 17px; font-weight: 700; margin: 0; }
+    .topbar-actions { display: flex; align-items: center; gap: 10px; }
+
+    .content { flex: 1; overflow: auto; padding: 24px; }
+
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      box-shadow: var(--shadow-sm); transition: background 200ms, border-color 200ms;
+    }
+
+    /* Tabs */
+    .preview-tabs {
+      position: fixed; top: 16px; left: 50%; transform: translateX(-50%);
+      display: flex; gap: 6px; padding: 6px; background: var(--surface); border: 1px solid var(--border);
+      border-radius: 999px; box-shadow: var(--shadow-md); z-index: 100;
+    }
+    .preview-tab {
+      padding: 8px 16px; border-radius: 999px; border: none; background: transparent;
+      color: var(--text-2); font-weight: 600; font-size: 13px; cursor: pointer; transition: all 150ms ease;
+    }
+    .preview-tab:hover { color: var(--text); }
+    .preview-tab.active { background: var(--primary); color: #fff; }
+
+    .page { display: none; animation: fadeIn 200ms ease; }
+    .page.active { display: block; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+    /* Collection page */
+    .filter-bar {
+      display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end;
+      padding: 16px 20px; border-bottom: 1px solid var(--divider);
+    }
+    .filter-group { display: flex; flex-direction: column; gap: 5px; min-width: 160px; flex: 1; }
+    .filter-group label { font-size: 12px; font-weight: 600; color: var(--text-2); }
+    .filter-group.grow { flex: 2; min-width: 220px; }
+    .filter-actions { display: flex; gap: 8px; align-items: flex-end; }
+
+    .action-bar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 14px 20px; border-bottom: 1px solid var(--divider);
+    }
+    .action-left { display: flex; gap: 8px; }
+    .action-right { display: flex; gap: 8px; }
+
+    .kpi-strip {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 16px;
+    }
+    .kpi {
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm);
+      padding: 16px; box-shadow: var(--shadow-sm);
+    }
+    .kpi-label { font-size: 12px; color: var(--text-2); font-weight: 600; margin-bottom: 6px; }
+    .kpi-value { font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }
+    .kpi-sub { font-size: 12px; color: var(--text-3); margin-top: 4px; }
+
+    table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+    th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--divider); white-space: nowrap; }
+    th { font-size: 12px; font-weight: 600; color: var(--text-2); background: var(--surface-2); position: sticky; top: 0; z-index: 1; }
+    tbody tr { transition: background 120ms ease; }
+    tbody tr:hover { background: var(--surface-2); }
+    tbody tr:last-child td { border-bottom: none; }
+    td.num { text-align: right; font-variant-numeric: tabular-nums; color: var(--text-2); }
+    td.num strong { color: var(--primary); }
+    td.num.pos { color: var(--success); font-weight: 700; }
+
+    .pagination {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 14px 20px; border-top: 1px solid var(--divider);
+    }
+    .page-info { font-size: 13px; color: var(--text-2); }
+    .page-btns { display: flex; gap: 6px; }
+
+    /* Product editor */
+    .editor-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; }
+    .editor-main { min-width: 0; }
+    .editor-rail { position: sticky; top: 0; height: fit-content; }
+
+    .section {
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      box-shadow: var(--shadow-sm); margin-bottom: 16px; overflow: hidden;
+    }
+    .section-head {
+      display: flex; align-items: center; gap: 12px; padding: 14px 18px;
+      border-bottom: 1px solid var(--divider); cursor: pointer;
+    }
+    .section-head h3 { margin: 0; font-size: 15px; font-weight: 700; }
+    .section-head p { margin: 2px 0 0; font-size: 12px; color: var(--text-3); }
+    .section-body { padding: 18px; }
+    .section-toggle { margin-left: auto; color: var(--text-3); }
+
+    .form-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+    .form-grid.three { grid-template-columns: repeat(3, 1fr); }
+    .form-field { display: flex; flex-direction: column; gap: 5px; }
+    .form-field label { font-size: 12px; font-weight: 600; color: var(--text-2); }
+    .form-field.full { grid-column: 1 / -1; }
+
+    .ai-panel {
+      background: linear-gradient(135deg, var(--surface), var(--primary-weak));
+      border: 1px solid var(--border); border-radius: var(--radius); padding: 16px;
+      box-shadow: var(--shadow-sm); margin-bottom: 16px;
+    }
+    .ai-panel h4 { margin: 0 0 6px; font-size: 14px; }
+    .ai-panel p { margin: 0 0 12px; font-size: 12px; color: var(--text-2); }
+    .image-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .img-thumb {
+      aspect-ratio: 1; background: var(--surface-2); border: 1px solid var(--border);
+      border-radius: var(--radius-xs); display: flex; align-items: center; justify-content: center;
+      color: var(--text-3); font-size: 11px;
+    }
+
+    .rail-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 18px; box-shadow: var(--shadow-sm); margin-bottom: 16px;
+    }
+    .rail-card h4 { margin: 0 0 12px; font-size: 14px; font-weight: 700; }
+    .progress-ring {
+      width: 120px; height: 120px; margin: 0 auto 16px; position: relative;
+    }
+    .progress-ring svg { transform: rotate(-90deg); }
+    .progress-text {
+      position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+      font-size: 26px; font-weight: 800; color: var(--primary);
+    }
+    .checklist { display: flex; flex-direction: column; gap: 8px; }
+    .check-item { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); }
+    .check-dot { width: 16px; height: 16px; border-radius: 50%; background: var(--success); display: flex; align-items: center; justify-content: center; color: #fff; font-size: 10px; }
+    .check-dot.missing { background: var(--surface-3); color: var(--text-3); }
+
+    /* Settings / Config */
+    .config-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+    .config-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 20px; box-shadow: var(--shadow-sm); transition: all 150ms ease;
+    }
+    .config-card:hover { border-color: var(--primary); box-shadow: var(--shadow-md); transform: translateY(-1px); }
+    .config-card.full { grid-column: 1 / -1; }
+    .config-card-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 16px; }
+    .config-icon {
+      width: 40px; height: 40px; border-radius: var(--radius-sm); display: flex; align-items: center;
+      justify-content: center; flex-shrink: 0;
+    }
+    .config-card-head h3 { margin: 0; font-size: 15px; font-weight: 700; }
+    .config-card-head p { margin: 4px 0 0; font-size: 12px; color: var(--text-2); }
+    .config-actions { display: flex; justify-content: flex-end; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--divider); }
+
+    /* Tasks */
+    .task-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+    .task-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 18px; box-shadow: var(--shadow-sm);
+    }
+    .task-card h4 { margin: 0 0 6px; font-size: 14px; font-weight: 700; }
+    .task-meta { display: flex; gap: 12px; font-size: 12px; color: var(--text-2); margin-bottom: 12px; }
+    .task-bar { height: 6px; background: var(--surface-2); border-radius: 999px; overflow: hidden; }
+    .task-bar > div { height: 100%; background: var(--primary); border-radius: 999px; }
+
+    .mobile-note { display: none; }
+    @media (max-width: 900px) {
+      .app { flex-direction: column; }
+      .sidebar { display: none; }
+      .kpi-strip { grid-template-columns: repeat(2, 1fr); }
+      .editor-layout { grid-template-columns: 1fr; }
+      .config-grid, .task-grid { grid-template-columns: 1fr; }
+      .form-grid, .form-grid.three { grid-template-columns: 1fr; }
+      .mobile-note { display: block; font-size: 12px; color: var(--text-3); margin-bottom: 12px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="preview-tabs">
+    <button class="preview-tab active" onclick="showPage('collection', this)">采集箱</button>
+    <button class="preview-tab" onclick="showPage('editor', this)">商品编辑</button>
+    <button class="preview-tab" onclick="showPage('config', this)">AI / 系统配置</button>
+    <button class="preview-tab" onclick="showPage('tasks', this)">选品任务</button>
+    <button class="preview-tab" onclick="toggleTheme()" style="display:flex;gap:6px;align-items:center;">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+      明暗
+    </button>
+  </div>
+
+  <div class="app">
+    <aside class="sidebar">
+      <div class="logo">
+        <div class="logo-mark">选</div>
+        <span>AI 选品台</span>
+      </div>
+      <nav class="nav">
+        <button class="nav-item" id="nav-tasks" onclick="showPage('tasks', null)">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>
+          选品任务
+        </button>
+        <button class="nav-item active" id="nav-collection" onclick="showPage('collection', null)">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.27 6.96L12 12.01l8.73-5.05M12 22.08V12"/></svg>
+          采集箱
+        </button>
+        <button class="nav-item" id="nav-drafts" onclick="showPage('collection', null)">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          上架草稿
+        </button>
+        <button class="nav-item" id="nav-editor" onclick="showPage('editor', null)">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+          商品编辑
+        </button>
+        <button class="nav-item">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+          物流配置
+        </button>
+        <button class="nav-item">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+          店铺配置
+        </button>
+        <button class="nav-item" id="nav-config" onclick="showPage('config', null)">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          系统配置
+        </button>
+      </nav>
+      <div class="sidebar-footer">
+        <button class="nav-item">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          AI / OSS 配置
+        </button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="topbar">
+        <h1 id="page-title">采集箱</h1>
+        <div class="topbar-actions">
+          <button class="btn ghost" title="刷新">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+          </button>
+          <button class="btn primary">+ 新建任务</button>
+        </div>
+      </div>
+
+      <div class="content">
+        <!-- Collection Page -->
+        <div class="page active" id="page-collection">
+          <p class="mobile-note">提示：为便于预览，移动端隐藏了侧边栏。</p>
+          <div class="kpi-strip">
+            <div class="kpi"><div class="kpi-label">采集商品总数</div><div class="kpi-value">1,284</div><div class="kpi-sub">较昨日 +24</div></div>
+            <div class="kpi"><div class="kpi-label">待上架</div><div class="kpi-value" style="color: var(--warning);">86</div><div class="kpi-sub">利润已达标</div></div>
+            <div class="kpi"><div class="kpi-label">已生成草稿</div><div class="kpi-value" style="color: var(--primary);">312</div><div class="kpi-sub">本月累计</div></div>
+            <div class="kpi"><div class="kpi-label">平均利润率</div><div class="kpi-value" style="color: var(--success);">32.5%</div><div class="kpi-sub">基于目标价计算</div></div>
+          </div>
+
+          <div class="card" style="padding: 0;">
+            <div class="filter-bar">
+              <div class="filter-group grow"><label>关键词</label><input type="text" placeholder="SKU / 标题 / 关键词" /></div>
+              <div class="filter-group"><label>店铺</label><select><option>全部店铺</option></select></div>
+              <div class="filter-group"><label>类目</label><select><option>全部分类</option></select></div>
+              <div class="filter-group"><label>状态</label><select><option>全部状态</option></select></div>
+              <div class="filter-actions">
+                <button class="btn primary">搜索</button>
+                <button class="btn ghost">重置</button>
+              </div>
+            </div>
+            <div class="action-bar">
+              <div class="action-left">
+                <button class="btn primary">生成上架草稿</button>
+                <button class="btn">批量导出</button>
+                <button class="btn danger">清空数据</button>
+              </div>
+              <div class="action-right">
+                <span class="badge idle">USD → RUB: 91.25</span>
+                <span class="badge idle">CNY → RUB: 12.68</span>
+              </div>
+            </div>
+            <div style="overflow-x: auto;">
+              <table>
+                <thead><tr><th>商品标题</th><th>月销量</th><th>评分</th><th>竞品价</th><th>我的定价</th><th>预估利润</th><th>状态</th><th>操作</th></tr></thead>
+                <tbody>
+                  <tr><td>智能手表运动版 防水 GPS</td><td class="num">1,240</td><td>4.7</td><td class="num">₽3,590</td><td class="num"><strong>₽3,290.00</strong></td><td class="num pos">¥126.50</td><td><span class="badge idle">未上架</span></td><td><button class="btn sm">编辑</button> <button class="btn sm ghost">详情</button></td></tr>
+                  <tr><td>无线蓝牙耳机 降噪头戴式</td><td class="num">856</td><td>4.5</td><td class="num">₽5,490</td><td class="num"><strong>₽5,120.00</strong></td><td class="num pos">¥210.00</td><td><span class="badge listed">已上架</span></td><td><button class="btn sm">编辑</button> <button class="btn sm ghost">详情</button></td></tr>
+                  <tr><td>便携咖啡杯 不锈钢保温</td><td class="num">432</td><td>4.2</td><td class="num">₽990</td><td class="num"><strong>₽890.00</strong></td><td class="num">¥45.00</td><td><span class="badge running">采集中</span></td><td><button class="btn sm">停止</button> <button class="btn sm ghost">详情</button></td></tr>
+                  <tr><td>宠物自动喂食器 智能定时</td><td class="num">2,104</td><td>4.8</td><td class="num">₽4,200</td><td class="num"><strong>₽3,890.00</strong></td><td class="num pos">¥178.30</td><td><span class="badge done">已完成</span></td><td><button class="btn sm">编辑</button> <button class="btn sm ghost">详情</button></td></tr>
+                  <tr><td>瑜伽垫加厚防滑 TPE</td><td class="num">678</td><td>4.4</td><td class="num">₽1,590</td><td class="num"><strong>₽1,390.00</strong></td><td class="num">¥62.00</td><td><span class="badge idle">未上架</span></td><td><button class="btn sm">编辑</button> <button class="btn sm ghost">详情</button></td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="pagination">
+              <div class="page-info">显示 1–5 条，共 1284 条</div>
+              <div class="page-btns">
+                <button class="btn sm" disabled>上一页</button>
+                <button class="btn sm primary">1</button>
+                <button class="btn sm">2</button>
+                <button class="btn sm">3</button>
+                <button class="btn sm">下一页</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Product Editor Page -->
+        <div class="page" id="page-editor">
+          <p class="mobile-note">提示：为便于预览，移动端将右侧进度 rail 移至底部。</p>
+          <div class="editor-layout">
+            <div class="editor-main">
+              <div class="ai-panel">
+                <h4>🎨 AI 图片工具</h4>
+                <p>选择 3 张参考图，系统自动生成优化图片</p>
+                <div class="image-grid">
+                  <div class="img-thumb">图1</div><div class="img-thumb">图2</div><div class="img-thumb">图3</div><div class="img-thumb">+</div>
+                </div>
+                <div style="margin-top: 12px; display: flex; gap: 8px;">
+                  <button class="btn primary sm">AI 生成图片</button>
+                  <button class="btn sm">替换主体背景</button>
+                  <button class="btn sm">翻译图片文字</button>
+                </div>
+              </div>
+
+              <div class="section">
+                <div class="section-head">
+                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                  <div><h3>主要信息</h3><p>商品名称、价格、类目、条码等必填字段</p></div>
+                  <span class="section-toggle">▾</span>
+                </div>
+                <div class="section-body">
+                  <div class="form-grid">
+                    <div class="form-field full"><label>商品名称</label><input type="text" value="智能手表运动版 防水 GPS" /></div>
+                    <div class="form-field"><label>商家 SKU</label><input type="text" value="WATCH-SPORT-001" /></div>
+                    <div class="form-field"><label>类目 ID</label><input type="number" value="123456" /></div>
+                    <div class="form-field"><label>类型 ID</label><input type="number" value="7890" /></div>
+                    <div class="form-field"><label>售价 (RUB)</label><input type="number" value="3290" /></div>
+                    <div class="form-field"><label>VAT (%)</label><input type="number" value="20" /></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="section">
+                <div class="section-head">
+                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+                  <div><h3>物流尺寸</h3><p>包装尺寸与重量，统一使用 mm/g</p></div>
+                  <span class="section-toggle">▾</span>
+                </div>
+                <div class="section-body">
+                  <div class="form-grid three">
+                    <div class="form-field"><label>长度 (mm)</label><input type="number" value="120" /></div>
+                    <div class="form-field"><label>宽度 (mm)</label><input type="number" value="80" /></div>
+                    <div class="form-field"><label>高度 (mm)</label><input type="number" value="45" /></div>
+                    <div class="form-field"><label>重量 (g)</label><input type="number" value="220" /></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <aside class="editor-rail">
+              <div class="rail-card">
+                <h4>上架完成度</h4>
+                <div class="progress-ring">
+                  <svg width="120" height="120" viewBox="0 0 120 120">
+                    <circle cx="60" cy="60" r="52" fill="none" stroke="var(--surface-2)" stroke-width="10" />
+                    <circle cx="60" cy="60" r="52" fill="none" stroke="var(--primary)" stroke-width="10" stroke-dasharray="245" stroke-dashoffset="61" stroke-linecap="round" />
+                  </svg>
+                  <div class="progress-text">75%</div>
+                </div>
+                <div class="checklist">
+                  <div class="check-item"><span class="check-dot">✓</span> 商品名称</div>
+                  <div class="check-item"><span class="check-dot">✓</span> 商家 SKU</div>
+                  <div class="check-item"><span class="check-dot">✓</span> 类目 / 类型 ID</div>
+                  <div class="check-item"><span class="check-dot">✓</span> 售价与 VAT</div>
+                  <div class="check-item"><span class="check-dot">✓</span> 商品图片</div>
+                  <div class="check-item"><span class="check-dot">✓</span> 物流尺寸</div>
+                  <div class="check-item"><span class="check-dot missing">—</span> Ozon 属性</div>
+                  <div class="check-item"><span class="check-dot missing">—</span> 重量</div>
+                </div>
+              </div>
+              <div class="rail-card">
+                <h4>素材数据</h4>
+                <p style="font-size: 12px; color: var(--text-2); margin: 0;">Ozon 详情 / 评论采集已完成，共 12 张图、3 条评论。</p>
+                <button class="btn sm" style="margin-top: 12px; width: 100%;">查看采集结果</button>
+              </div>
+              <div class="rail-card" style="display: flex; gap: 10px; flex-direction: column;">
+                <button class="btn primary">保存草稿</button>
+                <button class="btn">提交到 Ozon</button>
+              </div>
+            </aside>
+          </div>
+        </div>
+
+        <!-- Config Page -->
+        <div class="page" id="page-config">
+          <div class="config-grid">
+            <div class="config-card">
+              <div class="config-card-head">
+                <div class="config-icon" style="background: var(--warning-weak); color: var(--warning);">
+                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                </div>
+                <div><h3>LLM 文本优化</h3><p>标题、描述、关键词优化与类目推荐</p></div>
+              </div>
+              <div class="form-field"><label>服务商</label><select><option>DeepSeek</option><option>OpenAI</option></select></div>
+              <div class="form-field"><label>API Key</label><input type="password" value="sk-••••••" /></div>
+              <div class="config-actions"><button class="btn primary">保存 LLM 配置</button></div>
+            </div>
+
+            <div class="config-card">
+              <div class="config-card-head">
+                <div class="config-icon" style="background: var(--primary-weak); color: var(--primary);">
+                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                </div>
+                <div><h3>AI 图片生成</h3><p>商品图生成、翻译、替换背景</p></div>
+              </div>
+              <div class="form-field"><label>服务商</label><select><option>OpenAI</option></select></div>
+              <div class="form-field"><label>图片模型</label><input type="text" value="dall-e-3" /></div>
+              <div class="config-actions"><button class="btn primary">保存图片配置</button></div>
+            </div>
+
+            <div class="config-card">
+              <div class="config-card-head">
+                <div class="config-icon" style="background: #e0f2fe; color: #0ea5e9;">
+                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg>
+                </div>
+                <div><h3>图床 / OSS</h3><p>AI 生成图片上传后获得公开 URL</p></div>
+              </div>
+              <div class="form-field"><label>服务商</label><select><option>ImgBB</option></select></div>
+              <div class="form-field"><label>API Key</label><input type="password" value="api-••••••" /></div>
+              <div class="config-actions"><button class="btn primary">保存图床配置</button></div>
+            </div>
+
+            <div class="config-card full">
+              <div class="config-card-head">
+                <div class="config-icon" style="background: var(--surface-3); color: var(--text-2);">
+                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+                </div>
+                <div><h3>配置说明</h3><p>数据库存储与 config.json 的区别</p></div>
+              </div>
+              <ul style="margin: 0; padding-left: 18px; color: var(--text-2); font-size: 13px; line-height: 2;">
+                <li>本页配置写入 SQLite <code>app_config</code> 表，随数据库迁移</li>
+                <li>API Key 等敏感字段会加密存储，避免明文落在 config.json</li>
+                <li>「从 config.json 迁移」会把旧配置导入数据库</li>
+                <li>非敏感配置仍在「系统配置」页管理</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tasks Page -->
+        <div class="page" id="page-tasks">
+          <div class="task-grid">
+            <div class="task-card">
+              <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px;">
+                <h4>关键词选品任务 #1</h4>
+                <span class="badge running">运行中</span>
+              </div>
+              <div class="task-meta"><span>关键词: 蓝牙耳机</span><span>目标利润率: 30%</span></div>
+              <div class="task-bar"><div style="width: 65%;"></div></div>
+              <div style="display: flex; justify-content: space-between; margin-top: 10px; font-size: 12px; color: var(--text-2);">
+                <span>已采集 65 / 100 页</span>
+                <span>预计 2 分钟</span>
+              </div>
+            </div>
+
+            <div class="task-card">
+              <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px;">
+                <h4>Ozon 热销榜采集</h4>
+                <span class="badge done">已完成</span>
+              </div>
+              <div class="task-meta"><span>类目: 智能手表</span><span>采集时间: 今天 10:23</span></div>
+              <div class="task-bar"><div style="width: 100%;"></div></div>
+              <div style="display: flex; justify-content: space-between; margin-top: 10px; font-size: 12px; color: var(--text-2);">
+                <span>共 240 个商品</span>
+                <span>查看结果</span>
+              </div>
+            </div>
+
+            <div class="task-card">
+              <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px;">
+                <h4>竞品价格监控</h4>
+                <span class="badge idle">待启动</span>
+              </div>
+              <div class="task-meta"><span>店铺: 店铺 A</span><span>监控 SKU: 12 个</span></div>
+              <div class="task-bar"><div style="width: 0%;"></div></div>
+              <div style="display: flex; justify-content: space-between; margin-top: 10px; font-size: 12px; color: var(--text-2);">
+                <span>尚未开始</span>
+                <button class="btn xs primary">启动</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const pageTitles = {
+      collection: '采集箱',
+      editor: '商品编辑',
+      config: 'AI / OSS 配置',
+      tasks: '选品任务'
+    };
+
+    function showPage(page, el) {
+      document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+      document.getElementById('page-' + page).classList.add('active');
+      document.querySelectorAll('.preview-tab').forEach(t => t.classList.remove('active'));
+      if (el) el.classList.add('active');
+      document.getElementById('page-title').textContent = pageTitles[page];
+
+      document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+      const nav = document.getElementById('nav-' + page);
+      if (nav) nav.classList.add('active');
+    }
+
+    function toggleTheme() {
+      const root = document.documentElement;
+      root.setAttribute('data-theme', root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+    }
+  </script>
+</body>
+</html>

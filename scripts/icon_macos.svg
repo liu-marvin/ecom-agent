@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <!-- 背景：蓝到深蓝对角线渐变 -->
+    <linearGradient id="bg" x1="0.1" y1="0" x2="0.4" y2="1">
+      <stop offset="0" stop-color="#3E86FF"/>
+      <stop offset="0.55" stop-color="#1A5BE0"/>
+      <stop offset="1" stop-color="#0A3DB8"/>
+    </linearGradient>
+    <!-- 顶部柔光 -->
+    <linearGradient id="topGlow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.38"/>
+      <stop offset="0.45" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <!-- 玫红圆：上亮下深，制造体积 -->
+    <linearGradient id="redGrad" x1="0.3" y1="0" x2="0.5" y2="1">
+      <stop offset="0" stop-color="#FF6FA0"/>
+      <stop offset="1" stop-color="#D8115A"/>
+    </linearGradient>
+    <clipPath id="squircle">
+      <rect x="0" y="0" width="1024" height="1024" rx="229" ry="229"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#squircle)">
+    <!-- 背景渐变铺满，解决原来圆形浮在白方块里的问题 -->
+    <rect x="0" y="0" width="1024" height="1024" fill="url(#bg)"/>
+    <rect x="0" y="0" width="1024" height="1024" fill="url(#topGlow)"/>
+
+    <!-- 主体：玫红实心圆 + 白色 O 环，居中饱满 -->
+    <g transform="translate(512,512)">
+      <circle r="250" fill="url(#redGrad)"/>
+      <circle r="158" fill="none" stroke="#ffffff" stroke-width="48" stroke-opacity="0.98"/>
+    </g>
+
+    <!-- 顶部细高光边，增强 squircle 立体感 -->
+    <rect x="1.5" y="1.5" width="1021" height="1021" rx="227.5" ry="227.5"
+          fill="none" stroke="#ffffff" stroke-opacity="0.20" stroke-width="3"/>
+  </g>
+</svg>

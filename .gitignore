@@ -1,0 +1,26 @@
+target/
+node_modules/
+dist/
+*.o
+*.rmeta
+*.rlib
+*.d
+.DS_Store
+node_modules
+
+# 研究/逆向脚本，已迁出产品仓（见 ../ai-product-tool-research/_extract）
+_extract/
+/.worktrees/
+.agents
+.claude
+.codebuddy
+.trae
+.workbuddy
+data
+node_modules
+/src-tauri/target/
+
+/server/data/
+archived/
+src-tauri/target/
+server/target/

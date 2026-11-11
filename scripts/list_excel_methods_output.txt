@@ -1,0 +1,153 @@
+
+=== ABT (12 methods) ===
+  abt_standard_extra_small  <-  ABT Standard Extra Small  |  ¥ 3.37 + ¥ 0.0393/1 g
+  abt_economy_extra_small  <-  ABT Economy Extra Small  |  ¥ 3.37 + ¥ 0.0281/1 g
+  abt_standard_budget  <-  ABT Standard Budget  |  ¥ 25.83 + ¥  0.0281/1 g
+  abt_economy_budget  <-  ABT Economy Budget  |  ¥ 25.83 + ¥ 0.0191/1 g
+  abt_standard_small  <-  ABT Standard Small  |  ¥ 17.97 + ¥  0.0393/1 g
+  abt_economy_small  <-  ABT Economy Small  |  ¥ 17.97 + ¥ 0.0281/1 g
+  abt_standard_big  <-  ABT Standard Big  |  ¥ 40.44 + ¥ 0.0281/1 g
+  abt_economy_big  <-  ABT Economy Big  |  ¥ 40.44 + ¥ 0.0191/1 g
+  abt_standard_premium_small  <-  ABT Standard Premium Small  |  ¥ 24.71 + ¥ 0.0393/1 g
+  abt_economy_premium_small  <-  ABT Economy Premium Small  |  ¥ 24.71 + ¥ 0.0281/1 g
+  abt_standard_premium_big  <-  ABT Standard Premium Big  |  ¥ 69.64 + ¥ 0.0314/1 g
+  abt_economy_premium_big  <-  ABT Economy Premium Big  |  ¥ 69.64 + ¥ 0.0258/1 g
+
+=== ATC (15 methods) ===
+  atc_express_extra_small  <-  ATC Express Extra Small  |  ¥ 3.37 + ¥ 0.0505/1 g
+  atc_standard_extra_small  <-  ATC Standard Extra Small  |  ¥ 3.37 + ¥ 0.0393/1 g
+  atc_economy_extra_small  <-  ATC Economy Extra Small  |  ¥ 3.37 + ¥ 0.0281/1 g
+  atc_standard_budget  <-  ATC Standard Budget  |  ¥ 25.83 + ¥ 0.0281/1 g
+  atc_economy_budget  <-  ATC Economy Budget  |  ¥ 25.83 + ¥ 0.0191/1 g
+  atc_express_small  <-  ATC Express Small  |  ¥ 17.97 + ¥ 0.0505/1 g
+  atc_standard_small  <-  ATC Standard Small  |  ¥ 17.97 + ¥ 0.0393/1 g
+  atc_economy_small  <-  ATC Economy Small  |  ¥ 17.97 + ¥ 0.0281/1 g
+  atc_standard_big  <-  ATC Standard Big  |  ¥ 40.44 + ¥ 0.0281/1 g
+  atc_economy_big  <-  ATC Economy Big  |  ¥ 40.44 + ¥ 0.0191/1 g
+  atc_express_premium_small  <-  ATC Express Premium Small  |  	¥ 24.71 + ¥ 0.0505/1 g
+  atc_standard_premium_small  <-  ATC Standard Premium Small  |  ¥ 24.71 + ¥ 0.0393/1 g
+  atc_economy_premium_small  <-  ATC Economy Premium Small  |  ¥ 24.71 + ¥ 0.0281/1 g
+  atc_standard_premium_big  <-  ATC Standard Premium Big  |  ¥ 69.64 + ¥ 0.0314/1 g
+  atc_economy_premium_big  <-  ATC Economy Premium Big  |  ¥ 69.64 + ¥ 0.0258/1 g
+
+=== CEL (16 methods) ===
+  cel_express_extra_small  <-  CEL Express Extra Small  |  ¥ 3.37 + ¥ 0.0505/1 g
+  cel_standard_extra_small  <-  CEL Standard Extra Small  |  ¥ 3.37 + ¥ 0.0393/1 g
+  cel_economy_extra_small  <-  CEL Economy Extra Small  |  ¥ 3.37 + ¥ 0.0281/1 g
+  cel_express_budget  <-  CEL Express Budget  |  ¥ 25.83 + ¥ 0.0371/1 g
+  cel_standard_budget  <-  CEL Standard Budget  |  ¥ 25.83 + ¥ 0.0281/1 g
+  cel_economy_budget  <-  CEL Economy Budget  |  ¥  25.83 + ¥ 0.0191/1 g
+  cel_express_small  <-  CEL Express Small  |  ¥ 17.97 + ¥  0.0505/1 g
+  cel_standard_small  <-  CEL Standard Small  |  ¥ 17.97 + ¥ 0.0393/1 g
+  cel_economy_small  <-  CEL Economy Small  |  ¥ 17.97 + ¥ 0.0281/1 g
+  cel_standard_big  <-  CEL Standard Big  |  ¥ 40.44 + ¥ 0.0281/1 g
+  cel_economy_big  <-  CEL Economy Big  |  ¥ 40.44 + ¥ 0.0191/1 g
+  cel_express_premium_small  <-  CEL Express Premium Small  |  ¥ 24.71 + ¥ 0.0505/1 g
+  cel_standard_premium_small  <-  CEL Standard Premium Small  |  ¥ 24.71 + ¥ 0.0393/1 g
+  cel_economy_premium_small  <-  CEL Economy Premium Small  |  ¥ 24.71 + ¥ 0.0281/1 g
+  cel_standard_premium_big  <-  CEL Standard Premium Big  |  ¥ 69.64 + ¥ 0.0314/1 g
+  cel_economy_premium_big  <-  CEL Economy Premium Big  |  ¥ 69.64 + ¥ 0.0258/1 g
+
+=== GBS (9 methods) ===
+  gbs_express_budget  <-  GBS Express Budget  |  ¥ 25.83 + ¥ 0.0371/1 g
+  gbs_standard_budget  <-  GBS Standard Budget  |  ¥ 25.83 + ¥ 0.0281/1 g
+  gbs_economy_budget  <-  GBS Economy Budget  |  ¥ 25.83 + ¥ 0.0191/1 g
+  gbs_express_small  <-  GBS Express Small  |  ¥ 17.97 + ¥ 0.0505/1 g
+  gbs_standard_small  <-  GBS Standard Small  |  ¥ 17.97 + ¥ 0.0393/1 g
+  gbs_economy_small  <-  GBS Economy Small  |  ¥ 17.97 + ¥ 0.0281/1 g
+  gbs_express_premium_small  <-  GBS Express Premium Small  |   ¥ 24.71 + ¥ 0.0505/1 g
+  gbs_standard_premium_small  <-  GBS Standard Premium Small  |  ¥ 24.71 + ¥ 0.0393/1 g
+  gbs_economy_premium_small  <-  GBS Economy Premium Small  |  ¥ 24.71 + ¥ 0.0281/1 g
+
+=== GUOO (15 methods) ===
+  guoo_express_extra_small  <-  GUOO Express Extra Small  |  ¥ 3.37 + ¥ 0.0505/1 g
+  guoo_standard_extra_small  <-  GUOO Standard Extra Small  |  ¥ 3.37 + ¥ 0.0393/1 g
+  guoo_economy_extra_small  <-  GUOO Economy Extra Small  |  ¥ 3.37 + ¥ 0.0281/1 g
+  guoo_standard_budget  <-  GUOO Standard Budget  |  ¥ 25,83 + ¥ 0,0281/1 g
+  guoo_economy_budget  <-  GUOO Economy Budget  |  ¥ 25.83 + ¥ 0.0191/1 g
+  guoo_express_small  <-  GUOO Express Small  |  ¥ 17.97 + ¥ 0.0505/1 g
+  guoo_standard_small  <-  GUOO Standard Small  |  ¥ 17.97 + ¥ 0.0393/1 g
+  guoo_economy_small  <-  GUOO Economy Small  |  ¥ 17,97+¥ 0,0281/1 g
+  guoo_standard_big  <-  GUOO Standard Big  |  ¥ 40.44+¥ 0.0281/1 g
+  guoo_economy_big  <-  GUOO Economy Big  |  ¥ 40.44 + ¥ 0.0191/1 g
+  guoo_express_premium_small  <-  GUOO Express Premium Small  |  ¥ 24.71 + ¥ 0.0505/1 g
+  guoo_standard_premium_small  <-  GUOO Standard Premium Small  |  ¥ 24,71 + ¥ 0,0393/1 g
+  guoo_economy_premium_small  <-  GUOO Economy Premium Small  |  ¥ 24.71 + ¥ 0.0281/1 g
+  guoo_standard_premium_big  <-  GUOO Standard Premium Big  |  ¥ 69.64 + ¥ 0.0314/1 g
+  guoo_economy_premium_big  <-  GUOO Economy Premium Big  |  ¥ 69.64 + ¥ 0.0258/1 g
+
+=== OYX (12 methods) ===
+  oyx_standard_extra_small  <-  OYX Standard Extra Small  |  ¥ 3.37 + ¥ 0.0393/1 g
+  oyx_economy_extra_small  <-  OYX Economy Extra Small  |  ¥ 3.37 + ¥ 0.0281/1 g
+  oyx_standard_budget  <-  OYX Standard Budget  |  ¥ 25.83 + ¥ 0.0281/1 g
+  oyx_economy_budget  <-  OYX Economy Budget  |  ¥ 25.83 + ¥ 0.0191/1 g
+  oyx_standard_small  <-  OYX Standard Small  |  ¥ 17.97 + ¥ 0.0393/1 g
+  oyx_economy_small  <-  OYX Economy Small  |  ¥ 17.97 + ¥ 0.0281/1 g
+  oyx_standard_big  <-  OYX Standard Big  |  ¥ 40.44 + ¥ 0.0281/1 g
+  oyx_economy_big  <-  OYX Economy Big  |  ¥ 40.44 + ¥ 0.0191/1 g
+  oyx_standard_premium_small  <-  OYX Standard Premium Small  |  ¥ 24.71 + ¥ 0.0393/1 g
+  oyx_economy_premium_small  <-  OYX Economy Premium Small  |  ¥ 24.71 + ¥ 0.0281/1 g
+  oyx_standard_premium_big  <-  OYX Standard Premium Big  |  ¥ 69.64 + ¥ 0.0314/1 g
+  oyx_economy_premium_big  <-  OYX Economy Premium Big  |  ¥  69.64 + ¥ 0.0258/1 g
+
+=== RETS (13 methods) ===
+  rets_express_extra_small  <-  RETS Express Extra Small  |  ¥ 3.37 + ¥ 0.0505/1 g
+  rets_standard_extra_small  <-  RETS Standard Extra Small  |  ¥ 3.37 + ¥ 0.0393/1 g
+  rets_economy_extra_small  <-  RETS Economy Extra Small  |  ¥ 3.37 + ¥ 0.0281/1 g
+  rets_standard_budget  <-  RETS Standard Budget  |  ¥ 25.83 + ¥ 0.0281/1 g
+  rets_economy_budget  <-  RETS Economy Budget  |  ¥ 25.83 + ¥ 0.0191/1 g
+  rets_express_small  <-  RETS Express Small  |  ¥ 17.97 + ¥ 0.0505/1 g
+  rets_standard_small  <-  RETS Standard Small  |  ¥ 17.97 + ¥ 0.0393/1 g
+  rets_economy_small  <-  RETS Economy Small  |  ¥ 17.97 + ¥ 0.0281/1 g
+  rets_standard_big  <-  RETS Standard Big  |  ¥ 40.44 + ¥ 0.0281/1 g
+  rets_express_premium_small  <-  RETS Express Premium Small  |  ¥ 24.71 + ¥ 0.0505/1 g
+  rets_standard_premium_small  <-  RETS Standard Premium Small  |  ¥ 24.71 + ¥ 0.0393/1 g
+  rets_economy_premium_small  <-  RETS Economy Premium Small  |  ¥ 24.71 + ¥ 0.0281/1 g
+  rets_economy_premium_big  <-  RETS Economy Premium Big  |  ¥ 69.64 + ¥ 0.0258/1 g
+
+=== URAL (15 methods) ===
+  ural_express_extra_small  <-  Ural Express Extra Small  |  ¥ 3.37 + ¥ 0.0505/1 g
+  ural_standard_extra_small  <-  Ural Standard Extra Small  |   ¥ 3.16 + ¥ 0.0393/1 g
+  ural_economy_extra_small  <-  Ural Economy Extra Small  |  ¥ 3.37 + ¥ 0.0281/1 g
+  ural_express_budget  <-  Ural Express Budget  |  ¥ 25.83 + ¥ 0.0371/1 g
+  ural_standard_budget  <-  Ural Standard Budget  |  ¥ 25.83 + ¥ 0.0281/1 g
+  ural_express_small  <-  Ural Express Small  |  ¥ 17.97 + ¥ 0.0505/1 g
+  ural_standard_small  <-  Ural Standard Small  |  ¥ 17.97 + ¥ 0.0393/1 g
+  ural_economy_small  <-  Ural Economy Small  |  ¥ 17.97 + ¥ 0.0281/1 g
+  ural_express_big  <-  Ural Express Big  |  ¥ 40.44 + ¥ 0.0371/1 g
+  ural_standard_big  <-  Ural Standard Big  |   ¥ 40.44 + ¥ 0.0281/1 g
+  ural_express_premium_small  <-  Ural Express Premium Small  |  ¥ 24.71 + ¥ 0.0505/1 g
+  ural_standard_premium_small  <-  Ural Standard Premium Small  |  ¥ 24.71 + ¥ 0.0393/1 g
+  ural_economy_premium_small  <-  Ural Economy Premium Small  |  ¥ 24.71 + ¥ 0.0281/1 g
+  ural_express_premium_big  <-  Ural Express Premium Big  |  ¥ 69.64 + ¥ 0.0371/1 g
+  ural_standard_premium_big  <-  Ural Standard Premium Big  |  ¥ 69.64 + ¥ 0.0314/1 g
+
+=== XINGYUAN (12 methods) ===
+  xingyuan_standard_extra_small  <-  Xingyuan Standard Extra Small  |  ¥ 3.37 + ¥ 0.0393/1 g
+  xingyuan_economy_extra_small  <-  Xingyuan Economy Extra Small  |  ¥ 3.37 + ¥ 0.0281/1 g
+  xingyuan_standard_budget  <-  Xingyuan Standard Budget  |  ¥ 25.83  + ¥ 0.0281/1 g
+  xingyuan_economy_budget  <-  Xingyuan Economy Budget  |  ¥ 25.83 + ¥ 0.0191/1 g
+  xingyuan_standard_small  <-  Xingyuan Standard Small  |  ¥ 17.97 + ¥ 0.0393/1 g
+  xingyuan_economy_small  <-  Xingyuan Economy Small  |  ¥ 17.97 + ¥ 0.0281/1 g
+  xingyuan_standard_big  <-  Xingyuan Standard Big  |  ¥ 40.44 + ¥ 0.0281/1 g
+  xingyuan_economy_big  <-  Xingyuan Economy Big  |  ¥ 40.44 + ¥ 0.0191/1 g
+  xingyuan_standard_premium_small  <-  Xingyuan Standard Premium Small  |  ¥ 24.71 + ¥ 0.0393/1 g
+  xingyuan_economy_premium_small  <-  Xingyuan Economy Premium Small  |  ¥ 24.71 + ¥ 0.0281/1 g
+  xingyuan_standard_premium_big  <-  Xingyuan Standard Premium Big  |  ¥ 69.64  + ¥ 0.0314/1 g
+  xingyuan_economy_premium_big  <-  Xingyuan Economy Premium Big  |  ¥ 69.64  + ¥  0.0258/1 g
+
+=== ZTO (14 methods) ===
+  zto_express_extra_small  <-  ZTO Express Extra Small  |  ¥ 3.37 + ¥ 0.0505/1 g
+  zto_standard_extra_small  <-  ZTO Standard Extra Small  |  ¥ 3.37 + ¥ 0.0393/1 g
+  zto_economy_extra_small  <-  ZTO Economy Extra Small  |  ¥ 3.37 + ¥ 0.0281/1 g
+  zto_express_budget  <-  ZTO Express Budget  |  ¥ 25.83 + ¥ 0.0371/1 g
+  zto_standard_budget  <-  ZTO Standard Budget  |  ¥ 25.83 + ¥ 0.0281/1 g
+  zto_express_small  <-  ZTO Express Small  |  ¥ 17.97 + ¥ 0.0505/1 g
+  zto_standard_small  <-  ZTO Standard Small  |  ¥ 17.97 + ¥ 0.0393/1 g
+  zto_economy_small  <-  ZTO Economy Small  |  ¥ 17.97 + ¥ 0.0281/1 g
+  zto_standard_big  <-  ZTO Standard Big  |  ¥ 40.44 + ¥ 0.0281/1 g
+  zto_express_premium_small  <-  ZTO Express Premium Small  |  ¥ 24.71 + ¥ 0.0505/1 g
+  zto_standard_premium_small  <-  ZTO Standard Premium Small  |  ¥ 24.71 + ¥ 0.0393/1 g
+  zto_economy_premium_small  <-  ZTO Economy Premium Small  |  ¥ 24.71 + ¥ 0.0281/1 g
+  zto_standard_premium_big  <-  ZTO Standard Premium Big  |  ¥ 69.64 + ¥ 0.0314/1 g
+  zto_economy_premium_big  <-  ZTO Economy Premium Big  |  ¥  69.64 + ¥ 0.0258/1 g

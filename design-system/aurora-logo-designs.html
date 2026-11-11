@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI 选品台 · 极简几何 Logo 设计方案</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; min-height: 100%; }
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+      color: #F8F7FB;
+      background: #0B0914;
+      overflow-x: hidden;
+    }
+    ::-webkit-scrollbar { width: 8px; }
+    ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 4px; }
+
+    .aurora-bg {
+      position: fixed; inset: 0; z-index: 0;
+      background:
+        radial-gradient(ellipse at 15% 20%, rgba(0, 229, 201, 0.12) 0%, transparent 45%),
+        radial-gradient(ellipse at 85% 30%, rgba(168, 85, 247, 0.10) 0%, transparent 45%),
+        radial-gradient(ellipse at 50% 85%, rgba(255, 92, 168, 0.08) 0%, transparent 45%),
+        #0B0914;
+      pointer-events: none;
+    }
+
+    .wrap { position: relative; z-index: 1; max-width: 1200px; margin: 0 auto; padding: 48px 24px; }
+    .header { text-align: center; margin-bottom: 56px; }
+    .header h1 { font-family: 'Plus Jakarta Sans', sans-serif; font-size: 34px; font-weight: 800; margin: 0 0 12px; letter-spacing: -0.02em; }
+    .header p { color: #A8A3B8; font-size: 16px; margin: 0; }
+
+    .section { margin-bottom: 56px; }
+    .section-title { font-family: 'Plus Jakarta Sans', sans-serif; font-size: 20px; font-weight: 700; margin: 0 0 24px; display: flex; align-items: center; gap: 10px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #00E5C9; box-shadow: 0 0 12px #00E5C9; }
+
+    /* Logo 方案卡片 */
+    .logo-scheme { background: rgba(255,255,255,0.06); backdrop-filter: blur(20px) saturate(160%); border: 1px solid rgba(255,255,255,0.10); border-radius: 24px; padding: 32px; margin-bottom: 32px; transition: all 200ms ease; }
+    .logo-scheme:hover { border-color: rgba(255,255,255,0.18); box-shadow: 0 16px 48px rgba(0,0,0,0.35); transform: translateY(-2px); }
+    .scheme-header { display: flex; align-items: center; gap: 16px; margin-bottom: 24px; }
+    .scheme-icon { width: 48px; height: 48px; }
+    .scheme-title { font-family: 'Plus Jakarta Sans', sans-serif; font-size: 20px; font-weight: 700; margin: 0; }
+    .scheme-subtitle { color: #A8A3B8; font-size: 13px; margin: 4px 0 0; }
+
+    /* 展示网格 */
+    .showcase-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; }
+    @media (max-width: 900px) { .showcase-grid { grid-template-columns: repeat(2, 1fr); } }
+    @media (max-width: 520px) { .showcase-grid { grid-template-columns: 1fr; } }
+
+    .showcase-item { border-radius: 18px; padding: 28px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; min-height: 180px; transition: all 200ms ease; }
+    .showcase-item.dark { background: linear-gradient(135deg, #121020, #0B0914); border: 1px solid rgba(255,255,255,0.08); }
+    .showcase-item.light { background: #F8F7FB; border: 1px solid rgba(0,0,0,0.06); }
+    .showcase-item.glass { background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.12); }
+    .showcase-label { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; opacity: 0.8; }
+    .showcase-item.dark .showcase-label { color: #A8A3B8; }
+    .showcase-item.light .showcase-label { color: #6B667A; }
+    .showcase-item.glass .showcase-label { color: #A8A3B8; }
+
+    /* SVG Logo 尺寸 */
+    .logo-xl { width: 120px; height: 120px; }
+    .logo-lg { width: 80px; height: 80px; }
+    .logo-md { width: 48px; height: 48px; }
+    .logo-sm { width: 32px; height: 32px; }
+    .logo-xs { width: 24px; height: 24px; }
+    .wordmark { font-family: 'Plus Jakarta Sans', sans-serif; font-weight: 700; font-size: 22px; letter-spacing: -0.02em; }
+
+    /* 说明列表 */
+    .spec-list { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 24px; }
+    @media (max-width: 768px) { .spec-list { grid-template-columns: 1fr; } }
+    .spec-item { background: rgba(255,255,255,0.04); border-radius: 12px; padding: 16px; }
+    .spec-item h4 { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #A8A3B8; margin: 0 0 8px; }
+    .spec-item p { font-size: 13px; color: #F8F7FB; margin: 0; line-height: 1.6; }
+
+    /* 推荐标签 */
+    .recommend-badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; background: rgba(0,229,201,0.12); color: #00E5C9; margin-left: 8px; }
+
+    /* 尺寸展示 */
+    .size-row { display: flex; align-items: center; gap: 24px; margin-top: 16px; padding: 16px; background: rgba(255,255,255,0.04); border-radius: 14px; }
+    .size-row span { color: #A8A3B8; font-size: 12px; min-width: 60px; }
+
+    /* 页脚 */
+    .footer { text-align: center; color: #6B667A; font-size: 12px; margin-top: 48px; padding-top: 24px; border-top: 1px solid rgba(255,255,255,0.08); }
+  </style>
+</head>
+<body>
+  <div class="aurora-bg"></div>
+  <div class="wrap">
+    <header class="header">
+      <h1>极简几何 Logo 设计方案</h1>
+      <p>参考 Google / Apple / Microsoft Fluent 设计语言 · 极光色系统 · 去装饰化</p>
+    </header>
+
+    <!-- 方案 A：极光立方 -->
+    <section class="section">
+      <div class="logo-scheme">
+        <div class="scheme-header">
+          <svg class="scheme-icon" viewBox="0 0 48 48" fill="none">
+            <defs>
+              <linearGradient id="a1" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#00E5C9"/>
+                <stop offset="100%" stop-color="#00D4AA"/>
+              </linearGradient>
+              <linearGradient id="a2" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#A855F7"/>
+                <stop offset="100%" stop-color="#8B5CF6"/>
+              </linearGradient>
+              <linearGradient id="a3" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#FF5CA8"/>
+                <stop offset="100%" stop-color="#FF8FB0"/>
+              </linearGradient>
+            </defs>
+            <rect x="6" y="18" width="18" height="18" rx="6" fill="url(#a1)"/>
+            <rect x="22" y="6" width="20" height="20" rx="6" fill="url(#a2)" opacity="0.95"/>
+            <rect x="24" y="24" width="18" height="18" rx="6" fill="url(#a3)"/>
+          </svg>
+          <div>
+            <h2 class="scheme-title">方案 A：Aurora Cube · 极光立方 <span class="recommend-badge">⭐ 推荐</span></h2>
+            <p class="scheme-subtitle">三个圆角矩形以 120° 排列，象征 AI 多维度分析与极光折射</p>
+          </div>
+        </div>
+
+        <div class="showcase-grid">
+          <div class="showcase-item dark">
+            <span class="showcase-label">完整彩色版</span>
+            <svg class="logo-xl" viewBox="0 0 120 120" fill="none">
+              <rect x="16" y="46" width="44" height="44" rx="14" fill="url(#a1)"/>
+              <rect x="54" y="16" width="50" height="50" rx="14" fill="url(#a2)"/>
+              <rect x="58" y="58" width="46" height="46" rx="14" fill="url(#a3)"/>
+            </svg>
+          </div>
+          <div class="showcase-item light">
+            <span class="showcase-label">深色背景单色版</span>
+            <svg class="logo-lg" viewBox="0 0 120 120" fill="none">
+              <rect x="16" y="46" width="44" height="44" rx="14" fill="#1D1D1F"/>
+              <rect x="54" y="16" width="50" height="50" rx="14" fill="#1D1D1F"/>
+              <rect x="58" y="58" width="46" height="46" rx="14" fill="#1D1D1F"/>
+            </svg>
+          </div>
+          <div class="showcase-item glass">
+            <span class="showcase-label">玻璃质感版</span>
+            <svg class="logo-lg" viewBox="0 0 120 120" fill="none">
+              <rect x="16" y="46" width="44" height="44" rx="14" fill="rgba(255,255,255,0.9)"/>
+              <rect x="54" y="16" width="50" height="50" rx="14" fill="rgba(255,255,255,0.75)"/>
+              <rect x="58" y="58" width="46" height="46" rx="14" fill="rgba(255,255,255,0.6)"/>
+            </svg>
+          </div>
+          <div class="showcase-item dark">
+            <span class="showcase-label">小尺寸图标</span>
+            <div style="display:flex;gap:12px;align-items:center;">
+              <svg class="logo-sm" viewBox="0 0 120 120" fill="none">
+                <rect x="16" y="46" width="44" height="44" rx="14" fill="url(#a1)"/>
+                <rect x="54" y="16" width="50" height="50" rx="14" fill="url(#a2)"/>
+                <rect x="58" y="58" width="46" height="46" rx="14" fill="url(#a3)"/>
+              </svg>
+              <svg class="logo-xs" viewBox="0 0 120 120" fill="none">
+                <rect x="16" y="46" width="44" height="44" rx="14" fill="url(#a1)"/>
+                <rect x="54" y="16" width="50" height="50" rx="14" fill="url(#a2)"/>
+                <rect x="58" y="58" width="46" height="46" rx="14" fill="url(#a3)"/>
+              </svg>
+            </div>
+          </div>
+        </div>
+
+        <div class="spec-list">
+          <div class="spec-item">
+            <h4>设计理念</h4>
+            <p>参考 Google 的模块化几何语言，三个圆角矩形以非对称重叠构成「晶体」印象，象征 AI 选品、定价、上架三个核心维度的交汇。</p>
+          </div>
+          <div class="spec-item">
+            <h4>色彩语义</h4>
+            <p>青 = 增长/成功，紫 = AI/智能，粉 = 洞察/推荐。三色均来自极光主色板，可单独使用也可组合。</p>
+          </div>
+          <div class="spec-item">
+            <h4>应用场景</h4>
+            <p>导航栏图标、登录页 Hero、favicon、加载动画、社交媒体头像。16px 小尺寸仍清晰可辨。</p>
+          </div>
+        </div>
+
+        <div class="size-row">
+          <span>最小尺寸</span>
+          <svg class="logo-xs" viewBox="0 0 120 120" fill="none"><rect x="16" y="46" width="44" height="44" rx="14" fill="url(#a1)"/><rect x="54" y="16" width="50" height="50" rx="14" fill="url(#a2)"/><rect x="58" y="58" width="46" height="46" rx="14" fill="url(#a3)"/></svg>
+          <span style="margin-left:auto;">16px 图标 / 28px 导航 / 80px Hero / 180px 社交媒体</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 方案 B：轨道环 -->
+    <section class="section">
+      <div class="logo-scheme">
+        <div class="scheme-header">
+          <svg class="scheme-icon" viewBox="0 0 48 48" fill="none">
+            <defs>
+              <linearGradient id="b1" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#00E5C9"/>
+                <stop offset="50%" stop-color="#A855F7"/>
+                <stop offset="100%" stop-color="#FF5CA8"/>
+              </linearGradient>
+            </defs>
+            <circle cx="24" cy="24" r="8" fill="url(#b1)"/>
+            <path d="M44 24c0-11.046-8.954-20-20-20S4 12.954 4 24s8.954 20 20 20" stroke="url(#b1)" stroke-width="5" stroke-linecap="round" fill="none"/>
+          </svg>
+          <div>
+            <h2 class="scheme-title">方案 B：Orbit Loop · 轨道环</h2>
+            <p class="scheme-subtitle">一条连续弧线环绕光点，象征全球化跨境与 AI 循环优化</p>
+          </div>
+        </div>
+
+        <div class="showcase-grid">
+          <div class="showcase-item dark">
+            <span class="showcase-label">完整彩色版</span>
+            <svg class="logo-xl" viewBox="0 0 120 120" fill="none">
+              <circle cx="60" cy="60" r="20" fill="url(#b1)"/>
+              <path d="M110 60c0-27.614-22.386-50-50-50S10 32.386 10 60s22.386 50 50 50" stroke="url(#b1)" stroke-width="12" stroke-linecap="round" fill="none"/>
+            </svg>
+          </div>
+          <div class="showcase-item light">
+            <span class="showcase-label">深色背景单色版</span>
+            <svg class="logo-lg" viewBox="0 0 120 120" fill="none">
+              <circle cx="60" cy="60" r="20" fill="#1D1D1F"/>
+              <path d="M110 60c0-27.614-22.386-50-50-50S10 32.386 10 60s22.386 50 50 50" stroke="#1D1D1F" stroke-width="12" stroke-linecap="round" fill="none"/>
+            </svg>
+          </div>
+          <div class="showcase-item glass">
+            <span class="showcase-label">玻璃质感版</span>
+            <svg class="logo-lg" viewBox="0 0 120 120" fill="none">
+              <circle cx="60" cy="60" r="20" fill="rgba(255,255,255,0.9)"/>
+              <path d="M110 60c0-27.614-22.386-50-50-50S10 32.386 10 60s22.386 50 50 50" stroke="rgba(255,255,255,0.8)" stroke-width="12" stroke-linecap="round" fill="none"/>
+            </svg>
+          </div>
+          <div class="showcase-item dark">
+            <span class="showcase-label">小尺寸图标</span>
+            <div style="display:flex;gap:12px;align-items:center;">
+              <svg class="logo-sm" viewBox="0 0 120 120" fill="none"><circle cx="60" cy="60" r="20" fill="url(#b1)"/><path d="M110 60c0-27.614-22.386-50-50-50S10 32.386 10 60s22.386 50 50 50" stroke="url(#b1)" stroke-width="12" stroke-linecap="round" fill="none"/></svg>
+              <svg class="logo-xs" viewBox="0 0 120 120" fill="none"><circle cx="60" cy="60" r="20" fill="url(#b1)"/><path d="M110 60c0-27.614-22.386-50-50-50S10 32.386 10 60s22.386 50 50 50" stroke="url(#b1)" stroke-width="12" stroke-linecap="round" fill="none"/></svg>
+            </div>
+          </div>
+        </div>
+
+        <div class="spec-list">
+          <div class="spec-item">
+            <h4>设计理念</h4>
+            <p>参考 Apple 的圆润负形与 Nike Swoosh 的流动感，用单条弧线形成「O」形负形，中心光点象征核心决策聚焦。</p>
+          </div>
+          <div class="spec-item">
+            <h4>色彩语义</h4>
+            <p>使用极光渐变填充，从青到紫再到粉的自然过渡，体现「全球化」与「数据流动」的品牌意象。</p>
+          </div>
+          <div class="spec-item">
+            <h4>应用场景</h4>
+            <p>特别适合加载动画（弧线旋转）、favicon、App 图标。弧线造型在动画中具有天然的动态优势。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 方案 C：棱镜光点 -->
+    <section class="section">
+      <div class="logo-scheme">
+        <div class="scheme-header">
+          <svg class="scheme-icon" viewBox="0 0 48 48" fill="none">
+            <defs>
+              <linearGradient id="c1" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#00E5C9"/>
+                <stop offset="50%" stop-color="#A855F7"/>
+                <stop offset="100%" stop-color="#FF5CA8"/>
+              </linearGradient>
+            </defs>
+            <path d="M24 4L43.052 37.5H4.948L24 4Z" fill="rgba(255,255,255,0.12)" stroke="rgba(255,255,255,0.4)" stroke-width="1.5"/>
+            <circle cx="24" cy="25" r="7" fill="url(#c1)"/>
+          </svg>
+          <div>
+            <h2 class="scheme-title">方案 C：Prism Spark · 棱镜光点</h2>
+            <p class="scheme-subtitle">圆润三角形内嵌发光圆点，象征 AI 洞察与棱镜分光</p>
+          </div>
+        </div>
+
+        <div class="showcase-grid">
+          <div class="showcase-item dark">
+            <span class="showcase-label">完整彩色版</span>
+            <svg class="logo-xl" viewBox="0 0 120 120" fill="none">
+              <path d="M60 10L106.765 91H13.235L60 10Z" fill="rgba(255,255,255,0.08)" stroke="url(#c1)" stroke-width="3" stroke-linejoin="round"/>
+              <circle cx="60" cy="62" r="20" fill="url(#c1)"/>
+            </svg>
+          </div>
+          <div class="showcase-item light">
+            <span class="showcase-label">深色背景单色版</span>
+            <svg class="logo-lg" viewBox="0 0 120 120" fill="none">
+              <path d="M60 10L106.765 91H13.235L60 10Z" fill="none" stroke="#1D1D1F" stroke-width="4" stroke-linejoin="round"/>
+              <circle cx="60" cy="62" r="20" fill="#1D1D1F"/>
+            </svg>
+          </div>
+          <div class="showcase-item glass">
+            <span class="showcase-label">玻璃质感版</span>
+            <svg class="logo-lg" viewBox="0 0 120 120" fill="none">
+              <path d="M60 10L106.765 91H13.235L60 10Z" fill="rgba(255,255,255,0.1)" stroke="rgba(255,255,255,0.6)" stroke-width="3" stroke-linejoin="round"/>
+              <circle cx="60" cy="62" r="20" fill="rgba(255,255,255,0.9)"/>
+            </svg>
+          </div>
+          <div class="showcase-item dark">
+            <span class="showcase-label">小尺寸图标</span>
+            <div style="display:flex;gap:12px;align-items:center;">
+              <svg class="logo-sm" viewBox="0 0 120 120" fill="none"><path d="M60 10L106.765 91H13.235L60 10Z" fill="rgba(255,255,255,0.08)" stroke="url(#c1)" stroke-width="3" stroke-linejoin="round"/><circle cx="60" cy="62" r="20" fill="url(#c1)"/></svg>
+              <svg class="logo-xs" viewBox="0 0 120 120" fill="none"><path d="M60 10L106.765 91H13.235L60 10Z" fill="rgba(255,255,255,0.08)" stroke="url(#c1)" stroke-width="3" stroke-linejoin="round"/><circle cx="60" cy="62" r="20" fill="url(#c1)"/></svg>
+            </div>
+          </div>
+        </div>
+
+        <div class="spec-list">
+          <div class="spec-item">
+            <h4>设计理念</h4>
+            <p>参考 Apple 简洁图标与光学棱镜概念，圆润三角形提供稳定感，中心光点代表 AI 洞察的焦点。</p>
+          </div>
+          <div class="spec-item">
+            <h4>色彩语义</h4>
+            <p>三角形使用玻璃质感描边，内部光点使用极光渐变，传达「透过棱镜看见数据真相」的品牌故事。</p>
+          </div>
+          <div class="spec-item">
+            <h4>应用场景</h4>
+            <p>适合作为 App 启动图标、功能入口图标。三角形在心理上暗示「上升/成长」，与电商盈利目标契合。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 使用规范汇总 -->
+    <section class="section">
+      <h2 class="section-title"><span class="dot"></span>Logo 使用规范</h2>
+      <div class="logo-scheme">
+        <div class="spec-list">
+          <div class="spec-item">
+            <h4>最小尺寸</h4>
+            <p>图标版最小 16px，完整版最小 80px，保证形状与色彩可辨识。小于 16px 时建议使用单色简化版。</p>
+          </div>
+          <div class="spec-item">
+            <h4>安全空间</h4>
+            <p>Logo 周围保留至少 1/4 图标高度的空白区域，避免与文字或其他图形元素拥挤。</p>
+          </div>
+          <div class="spec-item">
+            <h4>色彩限制</h4>
+            <p>优先使用官方极光渐变色。单色场景可使用 #F8F7FB（深色背景）或 #1D1D1F（浅色背景），禁止随意更改色相。</p>
+          </div>
+          <div class="spec-item">
+            <h4>禁止行为</h4>
+            <p>禁止拉伸变形、添加阴影/描边装饰、与背景图混淆、拆散元素单独使用、降低透明度低于 60%。</p>
+          </div>
+          <div class="spec-item">
+            <h4>动画规范</h4>
+            <p>加载动画可使用 360° 旋转或呼吸光效，时长 1.5-2s，缓动 ease-in-out。避免闪烁、抖动等刺眼效果。</p>
+          </div>
+          <div class="spec-item">
+            <h4>文件格式</h4>
+            <p>Web 使用 SVG，App 使用矢量 PDF/Vector Drawable，打印使用 EPS/PDF。Favicon 提供 32×32 与 180×180 PNG。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <p>AI 选品台 · 极光毛玻璃视觉重设计 · Logo 设计方案</p>
+    </footer>
+  </div>
+</body>
+</html>

@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI 选品台 · 极光毛玻璃视觉概念板</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    /* ===== 基础 Reset ===== */
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; min-height: 100%; }
+    body {
+      font-family: 'Inter', 'SF Pro Display', system-ui, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+      color: var(--text);
+      background: var(--bg-base);
+      overflow-x: hidden;
+    }
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 4px; }
+
+    /* ===== 极光毛玻璃设计 Token ===== */
+    :root {
+      --bg-deep: #05040A;
+      --bg-base: #0B0914;
+      --bg-elevated: #121020;
+      --surface: rgba(255, 255, 255, 0.06);
+      --surface-2: rgba(255, 255, 255, 0.10);
+      --surface-3: rgba(255, 255, 255, 0.04);
+      --primary: #00E5C9;
+      --primary-weak: rgba(0, 229, 201, 0.12);
+      --secondary: #A855F7;
+      --secondary-weak: rgba(168, 85, 247, 0.12);
+      --accent: #FF5CA8;
+      --accent-weak: rgba(255, 92, 168, 0.12);
+      --info: #3B82F6;
+      --info-weak: rgba(59, 130, 246, 0.12);
+      --warning: #FBBF24;
+      --warning-weak: rgba(251, 191, 36, 0.12);
+      --danger: #FF5D73;
+      --danger-weak: rgba(255, 93, 115, 0.12);
+      --text: #F8F7FB;
+      --text-2: #A8A3B8;
+      --text-3: #6B667A;
+      --border: rgba(255, 255, 255, 0.10);
+      --border-strong: rgba(0, 229, 201, 0.35);
+      --radius: 18px;
+      --radius-sm: 12px;
+      --radius-pill: 999px;
+      --font-heading: 'Plus Jakarta Sans', 'Inter', sans-serif;
+      --font-body: 'Inter', sans-serif;
+      --font-data: 'JetBrains Mono', monospace;
+      --easing: cubic-bezier(0.16, 1, 0.3, 1);
+      --shadow: 0 8px 32px rgba(0,0,0,0.25);
+      --shadow-hover: 0 16px 48px rgba(0,0,0,0.35);
+    }
+
+    /* ===== 极光背景层 ===== */
+    .aurora-bg {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      background:
+        radial-gradient(ellipse at 20% 20%, rgba(0, 229, 201, 0.15) 0%, transparent 45%),
+        radial-gradient(ellipse at 80% 30%, rgba(168, 85, 247, 0.12) 0%, transparent 45%),
+        radial-gradient(ellipse at 50% 80%, rgba(255, 92, 168, 0.10) 0%, transparent 45%),
+        var(--bg-base);
+      background-size: 200% 200%;
+      animation: aurora-flow 18s ease infinite;
+      pointer-events: none;
+    }
+    @keyframes aurora-flow {
+      0% { background-position: 0% 50%; }
+      50% { background-position: 100% 50%; }
+      100% { background-position: 0% 50%; }
+    }
+
+    /* ===== 玻璃工具类 ===== */
+    .glass { background: var(--surface); backdrop-filter: blur(20px) saturate(160%); -webkit-backdrop-filter: blur(20px) saturate(160%); border: 1px solid var(--border); box-shadow: var(--shadow); }
+    .glass-2 { background: var(--surface-2); backdrop-filter: blur(28px) saturate(170%); -webkit-backdrop-filter: blur(28px) saturate(170%); border: 1px solid rgba(255,255,255,0.12); box-shadow: var(--shadow); }
+    .glass-3 { background: var(--surface-3); backdrop-filter: blur(12px) saturate(140%); -webkit-backdrop-filter: blur(12px) saturate(140%); border: 1px solid rgba(255,255,255,0.08); }
+    .glass-strong { background: var(--bg-elevated); border: 1px solid var(--border); }
+
+    /* ===== 布局 ===== */
+    .wrap { position: relative; z-index: 1; max-width: 1280px; margin: 0 auto; padding: 40px 24px; }
+    .header { text-align: center; margin-bottom: 48px; }
+    .header h1 { font-family: var(--font-heading); font-size: 36px; font-weight: 800; margin: 0 0 12px; letter-spacing: -0.02em; }
+    .header p { color: var(--text-2); font-size: 16px; margin: 0; }
+
+    .section { margin-bottom: 48px; }
+    .section-title { font-family: var(--font-heading); font-size: 18px; font-weight: 700; margin: 0 0 20px; display: flex; align-items: center; gap: 10px; }
+    .section-title .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--primary); box-shadow: 0 0 12px var(--primary); }
+
+    .grid { display: grid; gap: 20px; }
+    .grid-2 { grid-template-columns: repeat(2, 1fr); }
+    .grid-3 { grid-template-columns: repeat(3, 1fr); }
+    .grid-4 { grid-template-columns: repeat(4, 1fr); }
+    @media (max-width: 900px) {
+      .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
+    }
+
+    /* ===== 卡片 ===== */
+    .card { border-radius: var(--radius); padding: 24px; transition: all 200ms var(--easing); }
+    .card:hover { transform: translateY(-2px); border-color: rgba(255,255,255,0.18); box-shadow: var(--shadow-hover); }
+    .card-title { font-family: var(--font-heading); font-size: 15px; font-weight: 600; margin: 0 0 16px; color: var(--text); }
+
+    /* ===== 色彩系统展示 ===== */
+    .color-swatch { display: flex; flex-direction: column; gap: 8px; }
+    .color-block { height: 80px; border-radius: var(--radius-sm); border: 1px solid var(--border); position: relative; overflow: hidden; }
+    .color-block::after { content: ''; position: absolute; inset: 0; background: linear-gradient(135deg, rgba(255,255,255,0.12) 0%, transparent 50%); }
+    .color-info { font-size: 12px; color: var(--text-2); }
+    .color-info strong { color: var(--text); display: block; font-size: 13px; margin-bottom: 2px; }
+
+    /* ===== 按钮 ===== */
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: none; outline: none; font-family: var(--font-body); font-size: 14px; font-weight: 600; border-radius: var(--radius-sm); padding: 10px 20px; cursor: pointer; transition: all 200ms var(--easing); position: relative; overflow: hidden; }
+    .btn:focus-visible { box-shadow: 0 0 0 3px rgba(0,229,201,0.25); }
+    .btn:active { transform: scale(0.98); }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important; box-shadow: none !important; }
+
+    .btn-primary { background: linear-gradient(135deg, var(--primary) 0%, #00D4AA 100%); color: var(--bg-deep); box-shadow: 0 4px 20px rgba(0,229,201,0.25); }
+    .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 8px 28px rgba(0,229,201,0.4); }
+    .btn-primary:active { box-shadow: 0 2px 12px rgba(0,229,201,0.2); }
+
+    .btn-secondary { background: transparent; color: var(--text); border: 1px solid var(--border); }
+    .btn-secondary:hover { background: var(--primary-weak); border-color: var(--border-strong); }
+
+    .btn-ghost { background: transparent; color: var(--text-2); }
+    .btn-ghost:hover { color: var(--text); background: rgba(255,255,255,0.05); }
+
+    .btn-danger { background: linear-gradient(135deg, var(--danger) 0%, #FF3757 100%); color: #fff; box-shadow: 0 4px 16px rgba(255,93,115,0.25); }
+    .btn-danger:hover { box-shadow: 0 8px 24px rgba(255,93,115,0.4); transform: translateY(-1px); }
+
+        .btn-gradient { background: linear-gradient(90deg, #00E5C9, #A855F7, #FF5CA8); background-size: 200% 100%; color: #fff; }
+    .btn-gradient:hover { background-position: 100% 0; transform: translateY(-1px); }
+
+    .btn-loading .spinner { width: 16px; height: 16px; border: 2px solid rgba(255,255,255,0.3); border-top-color: #fff; border-radius: 50%; animation: spin 0.8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ===== 输入框 ===== */
+    .input-group { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; }
+    .input-label { font-size: 12px; font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.05em; }
+    .input { background: rgba(255,255,255,0.05); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 14px; color: var(--text); font-size: 14px; outline: none; transition: all 180ms ease; }
+    .input::placeholder { color: var(--text-3); }
+    .input:focus { border-color: var(--border-strong); background: rgba(255,255,255,0.08); box-shadow: 0 0 0 3px rgba(0,229,201,0.15); }
+
+    /* ===== 表格 ===== */
+    .table-wrap { border-radius: var(--radius); overflow: hidden; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 14px 16px; text-align: left; font-size: 13px; }
+    th { font-family: var(--font-heading); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-2); border-bottom: 1px solid var(--border); }
+    td { color: var(--text); border-bottom: 1px solid rgba(255,255,255,0.05); }
+    tr { transition: background 150ms ease; }
+    tbody tr:hover { background: rgba(255,255,255,0.04); }
+    .price { font-family: var(--font-data); font-variant-numeric: tabular-nums; color: var(--primary); font-weight: 600; }
+
+    /* ===== 徽章 ===== */
+    .badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: var(--radius-pill); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+    .badge-primary { background: var(--primary-weak); color: var(--primary); }
+    .badge-secondary { background: var(--secondary-weak); color: var(--secondary); }
+    .badge-accent { background: var(--accent-weak); color: var(--accent); }
+    .badge-warning { background: var(--warning-weak); color: var(--warning); }
+    .badge-danger { background: var(--danger-weak); color: var(--danger); }
+
+    /* ===== 玻璃层级展示 ===== */
+    .glass-level { height: 120px; border-radius: var(--radius); display: flex; align-items: center; justify-content: center; color: var(--text-2); font-size: 12px; text-align: center; padding: 16px; }
+
+    /* ===== KPI 卡片 ===== */
+    .kpi-value { font-family: var(--font-data); font-size: 28px; font-weight: 700; color: var(--text); margin: 8px 0 4px; }
+    .kpi-label { font-size: 12px; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.05em; }
+    .kpi-delta { font-size: 12px; color: var(--primary); font-weight: 600; margin-top: 8px; }
+
+    /* ===== 进度环 ===== */
+    .progress-ring { width: 80px; height: 80px; transform: rotate(-90deg); }
+    .progress-ring-track { fill: none; stroke: rgba(255,255,255,0.08); stroke-width: 6; }
+    .progress-ring-fill { fill: none; stroke: url(#auroraGradient); stroke-width: 6; stroke-linecap: round; stroke-dasharray: 226; stroke-dashoffset: 56; transition: stroke-dashoffset 600ms var(--easing); }
+
+    /* ===== Toast ===== */
+    .toast { display: inline-flex; align-items: center; gap: 10px; padding: 12px 18px; border-radius: var(--radius-sm); font-size: 13px; animation: toast-in 300ms var(--easing); }
+    @keyframes toast-in { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: translateY(0); } }
+
+    /* ===== 标签页 ===== */
+    .tabs { display: flex; gap: 8px; padding: 4px; border-radius: var(--radius-sm); background: rgba(255,255,255,0.04); width: fit-content; }
+    .tab { padding: 8px 16px; border-radius: 10px; font-size: 13px; font-weight: 500; color: var(--text-2); cursor: pointer; transition: all 150ms ease; border: none; background: transparent; }
+    .tab:hover { color: var(--text); }
+    .tab.active { background: var(--surface-2); color: var(--text); box-shadow: 0 2px 8px rgba(0,0,0,0.2); }
+
+    /* ===== 图片预览组件 ===== */
+    .image-preview { border-radius: var(--radius-sm); overflow: hidden; border: 1px solid var(--border); position: relative; cursor: zoom-in; transition: all 200ms ease; }
+    .image-preview:hover { border-color: var(--border-strong); box-shadow: 0 0 20px rgba(0,229,201,0.15); }
+    .image-preview img { width: 100%; height: 160px; object-fit: cover; display: block; }
+    .image-preview .zoom-icon { position: absolute; bottom: 8px; right: 8px; width: 28px; height: 28px; border-radius: 8px; background: rgba(0,0,0,0.5); backdrop-filter: blur(8px); display: flex; align-items: center; justify-content: center; color: #fff; font-size: 14px; }
+
+    /* ===== 评价卡片 ===== */
+    .review-card { border-radius: var(--radius); padding: 18px; }
+    .review-header { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+    .avatar { width: 40px; height: 40px; border-radius: 50%; background: linear-gradient(135deg, var(--secondary), var(--accent)); display: flex; align-items: center; justify-content: center; font-weight: 700; color: #fff; font-size: 14px; }
+    .review-meta { flex: 1; }
+    .review-name { font-weight: 600; color: var(--text); font-size: 14px; }
+    .review-date { font-size: 12px; color: var(--text-3); }
+    .stars { color: var(--warning); letter-spacing: 2px; font-size: 13px; }
+    .review-text { color: var(--text-2); font-size: 13px; line-height: 1.6; margin: 0; }
+    .review-tags { display: flex; gap: 8px; margin-top: 12px; }
+
+    /* ===== 模态框 ===== */
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(5,4,10,0.85); backdrop-filter: blur(8px); z-index: 100; display: none; align-items: center; justify-content: center; opacity: 0; transition: opacity 250ms ease; }
+    .modal-backdrop.open { display: flex; opacity: 1; }
+    .modal { background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius); padding: 28px; max-width: 420px; width: 90%; box-shadow: 0 24px 80px rgba(0,0,0,0.5); transform: scale(0.95); transition: transform 250ms var(--easing); }
+    .modal-backdrop.open .modal { transform: scale(1); }
+    .modal-title { font-family: var(--font-heading); font-size: 18px; font-weight: 700; margin: 0 0 12px; }
+    .modal-text { color: var(--text-2); font-size: 14px; line-height: 1.6; margin: 0 0 20px; }
+    .modal-actions { display: flex; gap: 10px; justify-content: flex-end; }
+
+    /* ===== 动画展示 ===== */
+    .motion-demo { height: 100px; border-radius: var(--radius); display: flex; align-items: center; justify-content: center; gap: 12px; }
+    .motion-pill { padding: 8px 16px; border-radius: var(--radius-pill); font-size: 12px; font-weight: 600; }
+    .pulse { animation: pulse-glow 2s ease-in-out infinite; }
+    @keyframes pulse-glow { 0%, 100% { box-shadow: 0 0 0 rgba(0,229,201,0); } 50% { box-shadow: 0 0 20px rgba(0,229,201,0.3); } }
+
+    /* ===== 页脚说明 ===== */
+    .note { color: var(--text-3); font-size: 12px; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <div class="aurora-bg"></div>
+
+  <svg width="0" height="0" style="position:absolute;">
+    <defs>
+      <linearGradient id="auroraGradient" x1="0%" y1="0%" x2="100%" y2="0%">
+        <stop offset="0%" stop-color="#00E5C9" />
+        <stop offset="50%" stop-color="#A855F7" />
+        <stop offset="100%" stop-color="#FF5CA8" />
+      </linearGradient>
+    </defs>
+  </svg>
+
+  <div class="wrap">
+    <!-- Header -->
+    <header class="header">
+      <h1>极光毛玻璃 · 视觉概念板</h1>
+      <p> Aurora Gradient + Liquid Glass · 去点线化 · 高级智能感 </p>
+    </header>
+
+    <!-- 色彩系统 -->
+    <section class="section">
+      <h2 class="section-title"><span class="dot"></span>极光色彩系统</h2>
+      <div class="grid grid-4">
+        <div class="color-swatch">
+          <div class="color-block glass" style="background: linear-gradient(135deg, #05040A, #0B0914);"></div>
+          <div class="color-info"><strong>背景层</strong>#05040A / #0B0914</div>
+        </div>
+        <div class="color-swatch">
+          <div class="color-block" style="background: linear-gradient(135deg, #00E5C9, #00D4AA);"></div>
+          <div class="color-info"><strong>极光青 Primary</strong>#00E5C9</div>
+        </div>
+        <div class="color-swatch">
+          <div class="color-block" style="background: linear-gradient(135deg, #A855F7, #8B5CF6);"></div>
+          <div class="color-info"><strong>极光紫 Secondary</strong>#A855F7</div>
+        </div>
+        <div class="color-swatch">
+          <div class="color-block" style="background: linear-gradient(135deg, #FF5CA8, #FF8FB0);"></div>
+          <div class="color-info"><strong>极光粉 Accent</strong>#FF5CA8</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 玻璃层级 -->
+    <section class="section">
+      <h2 class="section-title"><span class="dot"></span>毛玻璃层级</h2>
+      <div class="grid grid-4">
+        <div class="glass-level glass-3">Glass-1<br>blur 12px / 4%</div>
+        <div class="glass-level glass">Glass-2<br>blur 20px / 6%</div>
+        <div class="glass-level glass-2">Glass-3<br>blur 28px / 8%</div>
+        <div class="glass-level glass-strong">Glass-4<br>实色底 / 模态框</div>
+      </div>
+    </section>
+
+    <!-- 按钮状态 -->
+    <section class="section">
+      <h2 class="section-title"><span class="dot"></span>高级交互按钮</h2>
+      <div class="grid grid-2">
+        <div class="card glass">
+          <h3 class="card-title">按钮变体</h3>
+          <div style="display:flex;flex-wrap:wrap;gap:12px;margin-bottom:16px;">
+            <button class="btn btn-primary">主按钮</button>
+            <button class="btn btn-secondary">次按钮</button>
+            <button class="btn btn-ghost">幽灵按钮</button>
+            <button class="btn btn-danger">危险操作</button>
+            <button class="btn btn-gradient">彩虹渐变</button>
+          </div>
+          <p class="note">所有按钮均具备 Hover 上浮发光、Active 缩放、Focus 光环、Disabled 降亮状态。</p>
+        </div>
+        <div class="card glass">
+          <h3 class="card-title">状态反馈</h3>
+          <div style="display:flex;flex-wrap:wrap;gap:12px;margin-bottom:16px;">
+            <button class="btn btn-primary" disabled>禁用状态</button>
+            <button class="btn btn-primary btn-loading"><span class="spinner"></span>加载中</button>
+            <button class="btn btn-primary">✓ 成功</button>
+          </div>
+          <p class="note">Loading 状态使用极光色旋转 spinner，禁用状态透明度降至 40%。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 输入框与表单 -->
+    <section class="section">
+      <h2 class="section-title"><span class="dot"></span>表单与输入</h2>
+      <div class="grid grid-2">
+        <div class="card glass">
+          <h3 class="card-title">输入框 Focus 流光</h3>
+          <div class="input-group">
+            <label class="input-label">商品标题 <span style="color:var(--primary)">*</span></label>
+            <input class="input" type="text" placeholder="输入商品标题..." />
+          </div>
+          <div class="input-group">
+            <label class="input-label">SKU</label>
+            <input class="input" type="text" value="SKU-2026-8842" />
+          </div>
+        </div>
+        <div class="card glass">
+          <h3 class="card-title">标签页切换</h3>
+          <div class="tabs">
+            <button class="tab active">基本信息</button>
+            <button class="tab">价格利润</button>
+            <button class="tab">图片</button>
+            <button class="tab">评价</button>
+          </div>
+          <p class="note" style="margin-top:16px">标签页使用玻璃胶囊切换，无下划线/点状装饰。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 表格 -->
+    <section class="section">
+      <h2 class="section-title"><span class="dot"></span>玻璃数据表格</h2>
+      <div class="table-wrap glass">
+        <table>
+          <thead>
+            <tr>
+              <th>商品</th>
+              <th>SKU</th>
+              <th>售价</th>
+              <th>利润</th>
+              <th>状态</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>智能手表 Pro</td>
+              <td>SW-2026-001</td>
+              <td class="price">$89.90</td>
+              <td class="price">$24.50</td>
+              <td><span class="badge badge-primary">已上架</span></td>
+            </tr>
+            <tr>
+              <td>无线耳机 Air</td>
+              <td>WE-2026-042</td>
+              <td class="price">$45.00</td>
+              <td class="price">$12.30</td>
+              <td><span class="badge badge-secondary">草稿</span></td>
+            </tr>
+            <tr>
+              <td>便携充电宝</td>
+              <td>PB-2026-118</td>
+              <td class="price">$32.50</td>
+              <td class="price">$8.70</td>
+              <td><span class="badge badge-warning">审核中</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- KPI 与进度 -->
+    <section class="section">
+      <h2 class="section-title"><span class="dot"></span>KPI 与完成度</h2>
+      <div class="grid grid-4">
+        <div class="card glass">
+          <div class="kpi-label">本月利润</div>
+          <div class="kpi-value">$12,450</div>
+          <div class="kpi-delta">↑ 23.5%</div>
+        </div>
+        <div class="card glass">
+          <div class="kpi-label">已上架商品</div>
+          <div class="kpi-value">842</div>
+          <div class="kpi-delta">↑ 12 本周</div>
+        </div>
+        <div class="card glass">
+          <div class="kpi-label">待处理草稿</div>
+          <div class="kpi-value">36</div>
+          <div class="kpi-delta" style="color:var(--accent)">需关注</div>
+        </div>
+        <div class="card glass" style="display:flex;align-items:center;gap:16px;">
+          <svg class="progress-ring" viewBox="0 0 80 80">
+            <circle class="progress-ring-track" cx="40" cy="40" r="36"></circle>
+            <circle class="progress-ring-fill" cx="40" cy="40" r="36"></circle>
+          </svg>
+          <div>
+            <div class="kpi-label">商品完整度</div>
+            <div class="kpi-value" style="font-size:22px;margin:4px 0;">75%</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 图片预览 -->
+    <section class="section">
+      <h2 class="section-title"><span class="dot"></span>商品图片放大预览</h2>
+      <div class="grid grid-4">
+        <div class="image-preview" onclick="openModal()">
+          <img src="https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=400&q=80" alt="商品图1" />
+          <div class="zoom-icon">🔍</div>
+        </div>
+        <div class="image-preview">
+          <img src="https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=400&q=80" alt="商品图2" />
+          <div class="zoom-icon">🔍</div>
+        </div>
+        <div class="image-preview">
+          <img src="https://images.unsplash.com/photo-1572569028738-411a197b83cd?w=400&q=80" alt="商品图3" />
+          <div class="zoom-icon">🔍</div>
+        </div>
+        <div class="image-preview">
+          <img src="https://images.unsplash.com/photo-1546868871-7041f2a55e12?w=400&q=80" alt="商品图4" />
+          <div class="zoom-icon">🔍</div>
+        </div>
+      </div>
+      <p class="note">点击首张图片可体验玻璃模态框展开动画（实际实现中将替换为 SVG 放大图标）。</p>
+    </section>
+
+    <!-- 用户评价 -->
+    <section class="section">
+      <h2 class="section-title"><span class="dot"></span>用户评价展示</h2>
+      <div class="grid grid-2">
+        <div class="review-card glass">
+          <div class="review-header">
+            <div class="avatar">AK</div>
+            <div class="review-meta">
+              <div class="review-name">Alex K.</div>
+              <div class="review-date">2026-07-28</div>
+            </div>
+            <div class="stars">★★★★★</div>
+          </div>
+          <p class="review-text">产品质量超出预期，物流也很快。包装完整，没有任何损坏。强烈推荐！</p>
+          <div class="review-tags">
+            <span class="badge badge-primary">质量好</span>
+            <span class="badge badge-secondary">物流快</span>
+          </div>
+        </div>
+        <div class="review-card glass">
+          <div class="review-header">
+            <div class="avatar" style="background:linear-gradient(135deg,var(--primary),var(--info));">MN</div>
+            <div class="review-meta">
+              <div class="review-name">Maria N.</div>
+              <div class="review-date">2026-07-25</div>
+            </div>
+            <div class="stars">★★★★☆</div>
+          </div>
+          <p class="review-text">整体不错，性价比很高。唯一的小问题是说明书只有英文，希望能增加俄语版本。</p>
+          <div class="review-tags">
+            <span class="badge badge-warning">说明书</span>
+            <span class="badge badge-accent">性价比高</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 动效展示 -->
+    <section class="section">
+      <h2 class="section-title"><span class="dot"></span>微交互动效</h2>
+      <div class="grid grid-3">
+        <div class="card glass motion-demo">
+          <span class="motion-pill badge-primary pulse" style="background:var(--primary-weak);color:var(--primary);">呼吸光效</span>
+        </div>
+        <div class="card glass motion-demo" style="flex-direction:column;gap:8px;">
+          <div style="width:100%;height:6px;background:rgba(255,255,255,0.08);border-radius:3px;overflow:hidden;">
+            <div style="width:70%;height:100%;background:linear-gradient(90deg,var(--primary),var(--secondary));border-radius:3px;animation:shimmer 2s infinite;"></div>
+          </div>
+          <span class="note">骨架屏微光扫过</span>
+        </div>
+        <div class="card glass motion-demo">
+          <button class="btn btn-primary" onclick="showToast()">触发 Toast</button>
+        </div>
+      </div>
+    </section>
+
+    <style>
+      @keyframes shimmer { 0% { transform: translateX(-100%); } 100% { transform: translateX(200%); } }
+    </style>
+  </div>
+
+  <!-- 模态框 -->
+  <div class="modal-backdrop" id="modal" onclick="closeModal(event)">
+    <div class="modal" onclick="event.stopPropagation()">
+      <h3 class="modal-title">图片放大预览</h3>
+      <p class="modal-text">实际商品编辑页中将实现：滚轮缩放、拖拽平移、缩略图切换、键盘导航、双击复位。此处仅演示玻璃模态框展开动画。</p>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" onclick="closeModal()">关闭</button>
+        <button class="btn btn-primary" onclick="closeModal()">下一张</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast 容器 -->
+  <div id="toast-container" style="position:fixed;top:24px;right:24px;z-index:200;display:flex;flex-direction:column;gap:10px;"></div>
+
+  <script>
+    function openModal() {
+      const modal = document.getElementById('modal');
+      modal.classList.add('open');
+      document.body.style.overflow = 'hidden';
+    }
+    function closeModal(e) {
+      const modal = document.getElementById('modal');
+      modal.classList.remove('open');
+      document.body.style.overflow = '';
+    }
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeModal();
+    });
+
+    function showToast() {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      toast.className = 'toast glass badge-primary';
+      toast.style.background = 'var(--surface-2)';
+      toast.style.color = 'var(--text)';
+      toast.innerHTML = '<span style="color:var(--primary)">✓</span> 操作成功';
+      container.appendChild(toast);
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transform = 'translateY(-10px)';
+        toast.style.transition = 'all 250ms ease';
+        setTimeout(() => toast.remove(), 250);
+      }, 2500);
+    }
+
+    // 标签页切换演示
+    document.querySelectorAll('.tab').forEach(tab => {
+      tab.addEventListener('click', () => {
+        document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+        tab.classList.add('active');
+      });
+    });
+  </script>
+</body>
+</html>

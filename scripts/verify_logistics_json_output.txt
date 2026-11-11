@@ -1,0 +1,12 @@
+JSON 解析成功
+carriers 数量: 17
+tail 配置存在: True
+
+atc.atc_standard_small: fixed=17.97, per_kg=39.3
+atc.atc_express_extra_small: fixed=3.37, per_kg=50.5
+guoo.guoo_standard_big: fixed=40.44, per_kg=28.1
+guoo.guoo_economy_premium_big: fixed=69.64, per_kg=25.8
+rets.all_methods: fixed=23.07, per_kg=34.98
+cel.all_methods: fixed=27.24, per_kg=33.9
+
+没有全零费率的 method

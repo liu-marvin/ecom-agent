@@ -1,0 +1,48 @@
+{
+  "page_info": {
+    "title": "鸡蛋收纳盒滚动冰箱侧门放鸡蛋架托厨房用保鲜自动滑梯式滚蛋神器",
+    "url": "file:///Users/marvin/Downloads/鸡蛋收纳盒滚动冰箱侧门放鸡蛋架托厨房用保鲜自动滑梯式滚蛋神器 - 阿里巴巴.html"
+  },
+  "product_data": {
+    "debug": {
+      "body_text_length": 3525,
+      "dims_strategy": "ant-field-value",
+      "errors": [],
+      "freight_strategy": "precise-freight-pattern",
+      "image_candidates": [],
+      "image_strategy": "largest-valid-img",
+      "moq_strategy": "attr-els",
+      "price_strategy": "product-price-strong-single",
+      "raw_dims_texts": [
+        "否 规格"
+      ],
+      "raw_freight_texts": [
+        "运费4元"
+      ],
+      "raw_moq_texts": [
+        "1件起批 60天老客价"
+      ],
+      "raw_price_texts": [
+        "¥¥2.77"
+      ],
+      "raw_title_candidates": [],
+      "raw_weight_texts": [
+        "350g"
+      ],
+      "title_strategy": "selector:.module-od-title h1",
+      "url": "file:///Users/marvin/Downloads/%E9%B8%A1%E8%9B%8B%E6%94%B6%E7%BA%B3%E7%9B%92%E6%BB%9A%E5%8A%A8%E5%86%B0%E7%AE%B1%E4%BE%A7%E9%97%A8%E6%94%BE%E9%B8%A1%E8%9B%8B%E6%9E%B6%E6%89%98%E5%8E%A8%E6%88%BF%E7%94%A8%E4%BF%9D%E9%B2%9C%E8%87%AA%E5%8A%A8%E6%BB%91%E6%A2%AF%E5%BC%8F%E6%BB%9A%E8%9B%8B%E7%A5%9E%E5%99%A8%20-%20%E9%98%BF%E9%87%8C%E5%B7%B4%E5%B7%B4.html",
+      "weight_strategy": "offer-pack-info-list"
+    },
+    "dims_text": "否 规格",
+    "freight_text": "运费4元",
+    "image": "https://cbu01.alicdn.com/img/ibank/O1CN01L7caNw1J2li8L9VQH_!!2222193340971-0-cib.jpg_b.jpg",
+    "link": "file:///Users/marvin/Downloads/%E9%B8%A1%E8%9B%8B%E6%94%B6%E7%BA%B3%E7%9B%92%E6%BB%9A%E5%8A%A8%E5%86%B0%E7%AE%B1%E4%BE%A7%E9%97%A8%E6%94%BE%E9%B8%A1%E8%9B%8B%E6%9E%B6%E6%89%98%E5%8E%A8%E6%88%BF%E7%94%A8%E4%BF%9D%E9%B2%9C%E8%87%AA%E5%8A%A8%E6%BB%91%E6%A2%AF%E5%BC%8F%E6%BB%9A%E8%9B%8B%E7%A5%9E%E5%99%A8%20-%20%E9%98%BF%E9%87%8C%E5%B7%B4%E5%B7%B4.html",
+    "monthly_sales_text": "全网销量9.3万+件已售1000+件全网销量9.3万+件已售1000+件全网销量9.3万+件",
+    "moq_text": "1件起批 60天老客价",
+    "price_text": "¥¥2.77",
+    "shipping_time_text": "",
+    "spec": "鸡蛋收纳盒滚动冰箱侧门放鸡蛋架托厨房用保鲜自动滑梯式滚蛋神器",
+    "stock_text": "库存14004件",
+    "weight_text": "350g"
+  }
+}

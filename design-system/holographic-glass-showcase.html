@@ -1,0 +1,647 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI 选品台 · 全息玻璃 V2 视觉展示</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    /* ===== 基础 Reset ===== */
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; min-height: 100%; }
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+      color: var(--text);
+      background: var(--bg-base);
+      transition: background-color 300ms ease, color 300ms ease;
+    }
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+    /* ===== 暗色模式变量 ===== */
+    [data-theme="dark"] {
+      --bg-deep: #020205;
+      --bg-base: #080714;
+      --bg-elevated: #0F0F1E;
+      --surface: rgba(255, 255, 255, 0.05);
+      --surface-2: rgba(255, 255, 255, 0.09);
+      --surface-3: rgba(255, 255, 255, 0.03);
+      --primary: #00F0FF;
+      --primary-weak: rgba(0, 240, 255, 0.12);
+      --secondary: #B76DFE;
+      --secondary-weak: rgba(183, 109, 254, 0.12);
+      --accent: #FF6BB5;
+      --accent-weak: rgba(255, 107, 181, 0.12);
+      --success: #00F5C4;
+      --success-weak: rgba(0, 245, 196, 0.12);
+      --warning: #FFD166;
+      --warning-weak: rgba(255, 209, 102, 0.12);
+      --danger: #FF6B7A;
+      --danger-weak: rgba(255, 107, 122, 0.12);
+      --text: #F5F7FA;
+      --text-2: #9AA3B2;
+      --text-3: #5C6575;
+      --border: rgba(255, 255, 255, 0.10);
+      --border-strong: rgba(0, 240, 255, 0.40);
+      --shadow: 0 20px 60px rgba(0, 0, 0, 0.25);
+      --shadow-hover: 0 28px 80px rgba(0, 0, 0, 0.35);
+      --glow-primary: 0 0 20px rgba(0, 240, 255, 0.25);
+      --holo-gradient: linear-gradient(135deg, rgba(0,240,255,0.25), rgba(183,109,254,0.2), rgba(255,107,181,0.15));
+    }
+
+    /* ===== 亮色模式变量 ===== */
+    [data-theme="light"] {
+      --bg-deep: #EEF1F7;
+      --bg-base: #F5F7FB;
+      --bg-elevated: #FFFFFF;
+      --surface: rgba(255, 255, 255, 0.72);
+      --surface-2: rgba(255, 255, 255, 0.90);
+      --surface-3: rgba(241, 245, 249, 0.80);
+      --primary: #00A8B5;
+      --primary-weak: rgba(0, 168, 181, 0.10);
+      --secondary: #8B5CF6;
+      --secondary-weak: rgba(139, 92, 246, 0.10);
+      --accent: #E85D9A;
+      --accent-weak: rgba(232, 93, 154, 0.10);
+      --success: #10B981;
+      --success-weak: rgba(16, 185, 129, 0.10);
+      --warning: #F59E0B;
+      --warning-weak: rgba(245, 158, 11, 0.10);
+      --danger: #EF4444;
+      --danger-weak: rgba(239, 68, 68, 0.10);
+      --text: #0F172A;
+      --text-2: #475569;
+      --text-3: #94A3B8;
+      --border: rgba(15, 23, 42, 0.08);
+      --border-strong: rgba(0, 168, 181, 0.45);
+      --shadow: 0 12px 40px rgba(15, 23, 42, 0.08);
+      --shadow-hover: 0 20px 60px rgba(15, 23, 42, 0.12);
+      --glow-primary: 0 0 16px rgba(0, 168, 181, 0.15);
+      --holo-gradient: linear-gradient(135deg, rgba(0,168,181,0.18), rgba(139,92,246,0.14), rgba(232,93,154,0.10));
+    }
+
+    /* ===== 全息背景 ===== */
+    .holo-bg {
+      position: fixed; inset: 0; z-index: 0;
+      background:
+        radial-gradient(ellipse at 15% 15%, rgba(0, 240, 255, 0.12) 0%, transparent 40%),
+        radial-gradient(ellipse at 85% 20%, rgba(183, 109, 254, 0.10) 0%, transparent 40%),
+        radial-gradient(ellipse at 50% 85%, rgba(255, 107, 181, 0.08) 0%, transparent 40%),
+        var(--bg-base);
+      transition: background 300ms ease;
+      pointer-events: none;
+    }
+
+    /* ===== 全息玻璃工具类 ===== */
+    .holo-panel {
+      background: var(--surface);
+      backdrop-filter: blur(32px) saturate(180%);
+      -webkit-backdrop-filter: blur(32px) saturate(180%);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      box-shadow: var(--shadow), inset 0 1px 0 rgba(255,255,255,0.14);
+      transition: all 250ms cubic-bezier(0.16,1,0.3,1);
+    }
+    [data-theme="light"] .holo-panel {
+      box-shadow: var(--shadow), inset 0 1px 0 rgba(255,255,255,0.8);
+    }
+    .holo-panel:hover {
+      transform: translateY(-3px);
+      border-color: rgba(0,240,255,0.25);
+      box-shadow: var(--shadow-hover);
+    }
+
+    .holo-border {
+      border: 1px solid transparent;
+      background: linear-gradient(var(--surface), var(--surface)) padding-box,
+                  linear-gradient(135deg, rgba(0,240,255,0.35), rgba(183,109,254,0.25), rgba(255,107,181,0.18)) border-box;
+    }
+
+    /* ===== 布局 ===== */
+    .wrap { position: relative; z-index: 1; min-height: 100vh; display: flex; flex-direction: column; }
+    .container { max-width: 1280px; margin: 0 auto; padding: 24px; width: 100%; }
+
+    /* ===== 顶部导航 ===== */
+    .topbar { height: 72px; padding: 0 24px; display: flex; align-items: center; gap: 20px; position: sticky; top: 0; z-index: 50; }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand svg { width: 36px; height: 36px; }
+    .brand span { font-family: 'Plus Jakarta Sans', sans-serif; font-weight: 700; font-size: 18px; }
+    .topbar-actions { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+
+    /* 主题切换开关 */
+    .theme-toggle {
+      width: 56px; height: 32px; border-radius: 999px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      position: relative; cursor: pointer;
+      display: flex; align-items: center; padding: 4px;
+      transition: all 200ms ease;
+    }
+    .theme-toggle:hover { border-color: var(--border-strong); }
+    .theme-toggle .thumb {
+      width: 22px; height: 22px; border-radius: 50%;
+      background: linear-gradient(135deg, var(--primary), var(--secondary));
+      display: flex; align-items: center; justify-content: center;
+      font-size: 12px; color: #fff;
+      transition: transform 250ms cubic-bezier(0.16,1,0.3,1);
+      box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+    }
+    [data-theme="light"] .theme-toggle .thumb { transform: translateX(24px); }
+
+    /* ===== 页面内容 ===== */
+    .page { display: none; padding-bottom: 48px; }
+    .page.active { display: block; animation: page-in 350ms cubic-bezier(0.16,1,0.3,1); }
+    @keyframes page-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+
+    .page-header { margin-bottom: 32px; }
+    .page-header h1 { font-family: 'Plus Jakarta Sans', sans-serif; font-size: 28px; font-weight: 800; margin: 0 0 8px; letter-spacing: -0.02em; }
+    .page-header p { color: var(--text-2); margin: 0; font-size: 14px; }
+
+    .section { margin-bottom: 40px; }
+    .section-title { font-family: 'Plus Jakarta Sans', sans-serif; font-size: 18px; font-weight: 700; margin: 0 0 20px; display: flex; align-items: center; gap: 10px; }
+    .section-title .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--primary); box-shadow: var(--glow-primary); }
+
+    .grid { display: grid; gap: 20px; }
+    .grid-2 { grid-template-columns: repeat(2, 1fr); }
+    .grid-3 { grid-template-columns: repeat(3, 1fr); }
+    .grid-4 { grid-template-columns: repeat(4, 1fr); }
+    @media (max-width: 900px) { .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; } }
+
+    /* ===== 按钮系统 ===== */
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: none; outline: none; font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer; transition: all 200ms cubic-bezier(0.16,1,0.3,1); position: relative; overflow: hidden; }
+    .btn:focus-visible { box-shadow: 0 0 0 3px rgba(0,240,255,0.2); }
+    .btn:active { transform: scale(0.97); }
+
+    .btn-primary { background: linear-gradient(135deg, var(--primary) 0%, #00D4E0 100%); color: #020205; border-radius: 16px; padding: 12px 22px; box-shadow: 0 6px 24px rgba(0,240,255,0.22); }
+    .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 10px 32px rgba(0,240,255,0.35); }
+
+    .btn-secondary { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 16px; padding: 12px 22px; }
+    .btn-secondary:hover { background: var(--surface-2); border-color: var(--border-strong); }
+
+    .btn-pill { border-radius: 999px; padding: 10px 20px; }
+    .btn-ghost { background: transparent; color: var(--text-2); border-radius: 14px; padding: 10px 16px; }
+    .btn-ghost:hover { color: var(--text); background: var(--surface-3); }
+
+    .icon-btn { width: 42px; height: 42px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); display: inline-flex; align-items: center; justify-content: center; color: var(--text-2); cursor: pointer; transition: all 180ms ease; }
+    .icon-btn:hover { background: var(--surface-2); color: var(--text); border-color: var(--border-strong); transform: translateY(-1px); }
+    .icon-btn svg { width: 20px; height: 20px; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+    /* ===== 输入框 ===== */
+    .input-group { margin-bottom: 16px; }
+    .input-label { display: block; font-size: 11px; font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 6px; }
+    .input-label .req { color: var(--primary); }
+    .input, .textarea, .select { width: 100%; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 12px 16px; color: var(--text); font-size: 14px; outline: none; transition: all 200ms ease; }
+    .input:focus, .textarea:focus, .select:focus { border-color: var(--border-strong); box-shadow: 0 0 0 4px rgba(0,240,255,0.08); background: var(--surface-2); }
+    .textarea { min-height: 90px; resize: vertical; }
+
+    /* ===== 卡片 ===== */
+    .card { padding: 24px; }
+    .card-title { font-family: 'Plus Jakarta Sans', sans-serif; font-size: 15px; font-weight: 700; margin: 0 0 16px; display: flex; align-items: center; gap: 8px; }
+
+    /* ===== 徽章 ===== */
+    .badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+    .badge-primary { background: var(--primary-weak); color: var(--primary); }
+    .badge-secondary { background: var(--secondary-weak); color: var(--secondary); }
+    .badge-accent { background: var(--accent-weak); color: var(--accent); }
+
+    /* ===== 表格 ===== */
+    .table-wrap { border-radius: 24px; overflow: hidden; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 14px 16px; text-align: left; font-size: 13px; }
+    th { font-family: 'Plus Jakarta Sans', sans-serif; font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-2); border-bottom: 1px solid var(--border); }
+    td { color: var(--text); border-bottom: 1px solid var(--border); }
+    tbody tr { transition: background 150ms ease; }
+    tbody tr:hover { background: var(--surface-3); }
+    .price { font-family: 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; color: var(--primary); font-weight: 700; }
+
+    /* ===== Logo 展示 ===== */
+    .logo-scheme { padding: 28px; }
+    .logo-scheme-header { display: flex; align-items: center; gap: 16px; margin-bottom: 20px; }
+    .logo-scheme-header svg { width: 52px; height: 52px; }
+    .logo-scheme-title { font-family: 'Plus Jakarta Sans', sans-serif; font-size: 18px; font-weight: 700; margin: 0; }
+    .logo-scheme-subtitle { color: var(--text-2); font-size: 13px; margin: 4px 0 0; }
+    .logo-showcase-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+    @media (max-width: 900px) { .logo-showcase-grid { grid-template-columns: repeat(2, 1fr); } }
+    .logo-showcase-item { border-radius: 18px; padding: 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 150px; }
+    .logo-showcase-item.dark { background: linear-gradient(135deg, #0F0F1E, #080714); border: 1px solid rgba(255,255,255,0.08); }
+    .logo-showcase-item.light { background: #FFFFFF; border: 1px solid rgba(15,23,42,0.06); }
+    .logo-showcase-item.glass { background: var(--surface-3); border: 1px solid var(--border); }
+    .logo-showcase-item span { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-2); }
+    .logo-showcase-item.light span { color: #64748B; }
+
+    /* ===== 商品编辑页布局 ===== */
+    .editor-layout { display: grid; grid-template-columns: 1fr 320px; gap: 24px; }
+    @media (max-width: 1024px) { .editor-layout { grid-template-columns: 1fr; } }
+    .editor-sidebar { position: sticky; top: 96px; height: fit-content; display: flex; flex-direction: column; gap: 20px; }
+    @media (max-width: 1024px) { .editor-sidebar { position: static; } }
+    .form-row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+    @media (max-width: 640px) { .form-row { grid-template-columns: 1fr; } }
+
+    .image-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+    @media (max-width: 640px) { .image-grid { grid-template-columns: repeat(2, 1fr); } }
+    .image-thumb { aspect-ratio: 1; border-radius: 16px; overflow: hidden; border: 1px solid var(--border); position: relative; cursor: zoom-in; transition: all 200ms ease; background: var(--surface-3); }
+    .image-thumb:hover { border-color: var(--border-strong); box-shadow: var(--glow-primary); transform: translateY(-2px); }
+    .image-thumb img { width: 100%; height: 100%; object-fit: cover; }
+    .image-thumb .main-tag { position: absolute; top: 8px; left: 8px; padding: 3px 10px; border-radius: 999px; font-size: 10px; font-weight: 700; background: var(--primary); color: #020205; }
+
+    /* ===== 图片预览 ===== */
+    .lightbox-demo { border-radius: 24px; padding: 32px; text-align: center; }
+    .lightbox-thumbs { display: flex; justify-content: center; gap: 16px; margin-top: 24px; flex-wrap: wrap; }
+    .lightbox-thumb { width: 120px; height: 120px; border-radius: 16px; overflow: hidden; border: 2px solid transparent; cursor: pointer; transition: all 200ms ease; }
+    .lightbox-thumb:hover, .lightbox-thumb.active { border-color: var(--primary); box-shadow: var(--glow-primary); }
+    .lightbox-thumb img { width: 100%; height: 100%; object-fit: cover; }
+
+    /* ===== 评价页 ===== */
+    .reviews-layout { display: grid; grid-template-columns: 280px 1fr; gap: 24px; }
+    @media (max-width: 900px) { .reviews-layout { grid-template-columns: 1fr; } }
+    .rating-big { font-family: 'JetBrains Mono', monospace; font-size: 52px; font-weight: 800; color: var(--text); }
+    .stars-big { color: var(--warning); font-size: 20px; letter-spacing: 3px; }
+    .rating-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+    .rating-bar span { font-size: 12px; color: var(--text-2); width: 24px; }
+    .rating-bar .bar { flex: 1; height: 6px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
+    .rating-bar .bar-fill { height: 100%; border-radius: 3px; background: linear-gradient(90deg, var(--warning), #F59E0B); }
+
+    .review-item { border-radius: 24px; padding: 22px; }
+    .review-header { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
+    .review-avatar { width: 44px; height: 44px; border-radius: 50%; background: linear-gradient(135deg, var(--secondary), var(--accent)); display: flex; align-items: center; justify-content: center; font-weight: 700; color: #fff; }
+    .review-name { font-weight: 700; }
+    .review-date { font-size: 12px; color: var(--text-3); }
+    .review-rating { color: var(--warning); letter-spacing: 2px; margin-left: auto; }
+    .review-text { color: var(--text-2); line-height: 1.7; margin: 0 0 14px; }
+
+    /* ===== 玻璃强度展示 ===== */
+    .glass-level { height: 130px; border-radius: 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--text-2); font-size: 12px; text-align: center; padding: 20px; }
+
+    /* ===== 导航标签 ===== */
+    .nav-tabs { display: flex; gap: 8px; padding: 4px; border-radius: 14px; background: var(--surface-3); }
+    .nav-tab { padding: 10px 18px; border-radius: 12px; font-size: 13px; font-weight: 600; color: var(--text-2); cursor: pointer; transition: all 150ms ease; border: none; background: transparent; }
+    .nav-tab:hover { color: var(--text); }
+    .nav-tab.active { background: var(--surface-2); color: var(--text); box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+
+    /* ===== 图标展示 ===== */
+    .icon-grid { display: flex; flex-wrap: wrap; gap: 14px; }
+
+    .footer { text-align: center; color: var(--text-3); font-size: 12px; padding: 24px; border-top: 1px solid var(--border); margin-top: auto; }
+  </style>
+</head>
+<body>
+  <div class="holo-bg"></div>
+
+  <!-- SVG 渐变定义 -->
+  <svg width="0" height="0" style="position:absolute;">
+    <defs>
+      <linearGradient id="holoGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#00F0FF" />
+        <stop offset="50%" stop-color="#B76DFE" />
+        <stop offset="100%" stop-color="#FF6BB5" />
+      </linearGradient>
+      <linearGradient id="holoGradLight" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#00A8B5" />
+        <stop offset="50%" stop-color="#8B5CF6" />
+        <stop offset="100%" stop-color="#E85D9A" />
+      </linearGradient>
+    </defs>
+  </svg>
+
+  <div class="wrap">
+    <!-- 顶部导航 -->
+    <header class="topbar holo-panel" style="border-radius:0;">
+      <div class="brand">
+        <svg viewBox="0 0 48 48" fill="none">
+          <path d="M24 6c-9.9 0-18 8.1-18 18 0 7.4 4.5 13.8 11 16.5 1 .4 2-.4 1.8-1.5-.2-1.1-.3-2.3-.3-3.5 0-1.7.3-3.3.8-4.8.5-1.5 1.2-2.8 2.1-3.9.9-1.1 2-2 3.2-2.6 1.2-.6 2.6-.9 4.1-.9 2.8 0 5.2 1 7.1 2.9 1.9 1.9 2.9 4.3 2.9 7.1 0 1.2-.1 2.4-.3 3.5-.2 1.1.8 1.9 1.8 1.5C41.5 37.8 46 31.4 46 24c0-9.9-8.1-18-18-18z" fill="url(#holoGrad)"/>
+          <circle cx="24" cy="20" r="5" fill="rgba(255,255,255,0.9)"/>
+        </svg>
+        <span>AI 选品台</span>
+      </div>
+      <nav class="nav-tabs" style="margin-left:auto;">
+        <button class="nav-tab active" data-page="overview">全息概览</button>
+        <button class="nav-tab" data-page="editor">商品编辑</button>
+        <button class="nav-tab" data-page="preview">图片预览</button>
+        <button class="nav-tab" data-page="reviews">用户评价</button>
+      </nav>
+      <div class="topbar-actions">
+        <button class="theme-toggle" id="themeToggle" title="切换明暗模式">
+          <div class="thumb">☀</div>
+        </button>
+      </div>
+    </header>
+
+    <main class="container">
+      <!-- 全息概览页 -->
+      <section class="page active" id="page-overview">
+        <div class="page-header">
+          <h1>全息玻璃 V2 视觉概览</h1>
+          <p>深度融合全息玻璃质感 · 圆润组件 · 明暗双模式 · 水滴 Logo</p>
+        </div>
+
+        <!-- 玻璃层级 -->
+        <div class="section">
+          <h2 class="section-title"><span class="dot"></span>全息玻璃层级</h2>
+          <div class="grid grid-4">
+            <div class="glass-level holo-panel" style="backdrop-filter:blur(16px) saturate(160%);">Level 1<br>blur 16px<br>标签/小按钮</div>
+            <div class="glass-level holo-panel">Level 2<br>blur 32px<br>卡片/列表</div>
+            <div class="glass-level holo-panel" style="backdrop-filter:blur(44px) saturate(190%);">Level 3<br>blur 44px<br>导航/侧边栏</div>
+            <div class="glass-level holo-border" style="backdrop-filter:blur(56px) saturate(200%);">Level 4<br>blur 56px<br>模态框</div>
+          </div>
+        </div>
+
+        <!-- 圆润按钮与图标 -->
+        <div class="section">
+          <h2 class="section-title"><span class="dot"></span>圆润按钮与图标系统</h2>
+          <div class="grid grid-2">
+            <div class="card holo-panel">
+              <h3 class="card-title">按钮变体</h3>
+              <div style="display:flex;flex-wrap:wrap;gap:12px;margin-bottom:16px;">
+                <button class="btn btn-primary">主按钮</button>
+                <button class="btn btn-secondary">次按钮</button>
+                <button class="btn btn-primary btn-pill">胶囊按钮</button>
+                <button class="btn btn-ghost">幽灵按钮</button>
+              </div>
+              <p style="color:var(--text-3);font-size:12px;margin:0;">所有按钮圆角 16px，胶囊按钮 999px，Hover 上浮 + 发光。</p>
+            </div>
+            <div class="card holo-panel">
+              <h3 class="card-title">圆润图标按钮</h3>
+              <div class="icon-grid">
+                <button class="icon-btn" title="搜索"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg></button>
+                <button class="icon-btn" title="编辑"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4 12.5-12.5z"/></svg></button>
+                <button class="icon-btn" title="删除"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 6h18M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg></button>
+                <button class="icon-btn" title="设置"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-2 2 2 2 0 01-2-2v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 01-2-2 2 2 0 012-2h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 010-2.83 2 2 0 012.83 0l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 012-2 2 2 0 012 2v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 0 2 2 0 010 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 012 2 2 2 0 01-2 2h-.09a1.65 1.65 0 00-1.51 1z"/></svg></button>
+              </div>
+              <p style="color:var(--text-3);font-size:12px;margin:12px 0 0;">图标容器 14px 圆角，线条端点与拐角全部 round。</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- 水滴 Logo -->
+        <div class="section">
+          <h2 class="section-title"><span class="dot"></span>水滴主题 Logo 方案</h2>
+
+          <!-- Logo A：备选 -->
+          <div class="logo-scheme holo-panel">
+            <div class="logo-scheme-header">
+              <svg viewBox="0 0 52 52" fill="none">
+                <rect x="6" y="22" width="18" height="18" rx="7" fill="url(#holoGrad)"/>
+                <rect x="22" y="8" width="20" height="20" rx="7" fill="url(#holoGrad)" opacity="0.85"/>
+                <rect x="24" y="24" width="18" height="18" rx="7" fill="url(#holoGrad)" opacity="0.7"/>
+              </svg>
+              <div>
+                <h3 class="logo-scheme-title">方案 A：Aurora Cube · 极光立方（备选）</h3>
+                <p class="logo-scheme-subtitle">保留原极简几何方案，圆角柔化至 7px</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Logo B：水滴轨道 -->
+          <div class="logo-scheme holo-panel">
+            <div class="logo-scheme-header">
+              <svg viewBox="0 0 52 52" fill="none">
+                <path d="M26 4c-10 0-18 8-18 18 0 7.5 4.5 14 11.5 16.8 1 .4 2-.5 1.7-1.6-.3-1.3-.4-2.6-.4-4 0-8 6.5-14.5 14.5-14.5S50 25.2 50 33.2c0 1.4-.1 2.7-.4 4-.3 1.1.7 2 1.7 1.6C58.5 36 63 29.5 63 22c0-10-8-18-18-18h-19z" transform="translate(-6 -1)" fill="url(#holoGrad)"/>
+                <path d="M26 14c-5.5 0-10 4.5-10 10 0 4.2 2.5 7.8 6.2 9.3" stroke="rgba(255,255,255,0.6)" stroke-width="3" stroke-linecap="round" fill="none"/>
+                <circle cx="32" cy="24" r="3" fill="rgba(255,255,255,0.9)"/>
+              </svg>
+              <div>
+                <h3 class="logo-scheme-title">方案 B：Droplet Orbit · 水滴轨道</h3>
+                <p class="logo-scheme-subtitle">饱满水滴 + 环绕轨道，象征 AI 循环优化与全球化</p>
+              </div>
+            </div>
+            <div class="logo-showcase-grid">
+              <div class="logo-showcase-item dark">
+                <span>暗色渐变</span>
+                <svg width="80" height="80" viewBox="0 0 52 52" fill="none">
+                  <path d="M26 4c-10 0-18 8-18 18 0 7.5 4.5 14 11.5 16.8 1 .4 2-.5 1.7-1.6-.3-1.3-.4-2.6-.4-4 0-8 6.5-14.5 14.5-14.5S50 25.2 50 33.2c0 1.4-.1 2.7-.4 4-.3 1.1.7 2 1.7 1.6C58.5 36 63 29.5 63 22c0-10-8-18-18-18h-19z" transform="translate(-6 -1)" fill="url(#holoGrad)"/>
+                  <path d="M26 14c-5.5 0-10 4.5-10 10 0 4.2 2.5 7.8 6.2 9.3" stroke="rgba(255,255,255,0.6)" stroke-width="3" stroke-linecap="round" fill="none"/>
+                  <circle cx="32" cy="24" r="3" fill="rgba(255,255,255,0.9)"/>
+                </svg>
+              </div>
+              <div class="logo-showcase-item light">
+                <span>亮色单色</span>
+                <svg width="60" height="60" viewBox="0 0 52 52" fill="none">
+                  <path d="M26 4c-10 0-18 8-18 18 0 7.5 4.5 14 11.5 16.8 1 .4 2-.5 1.7-1.6-.3-1.3-.4-2.6-.4-4 0-8 6.5-14.5 14.5-14.5S50 25.2 50 33.2c0 1.4-.1 2.7-.4 4-.3 1.1.7 2 1.7 1.6C58.5 36 63 29.5 63 22c0-10-8-18-18-18h-19z" transform="translate(-6 -1)" fill="#0F172A"/>
+                </svg>
+              </div>
+              <div class="logo-showcase-item glass">
+                <span>玻璃质感</span>
+                <svg width="60" height="60" viewBox="0 0 52 52" fill="none">
+                  <path d="M26 4c-10 0-18 8-18 18 0 7.5 4.5 14 11.5 16.8 1 .4 2-.5 1.7-1.6-.3-1.3-.4-2.6-.4-4 0-8 6.5-14.5 14.5-14.5S50 25.2 50 33.2c0 1.4-.1 2.7-.4 4-.3 1.1.7 2 1.7 1.6C58.5 36 63 29.5 63 22c0-10-8-18-18-18h-19z" transform="translate(-6 -1)" fill="url(#holoGradLight)" opacity="0.9"/>
+                </svg>
+              </div>
+              <div class="logo-showcase-item dark">
+                <span>小尺寸</span>
+                <div style="display:flex;gap:12px;align-items:center;">
+                  <svg width="32" height="32" viewBox="0 0 52 52" fill="none"><path d="M26 4c-10 0-18 8-18 18 0 7.5 4.5 14 11.5 16.8 1 .4 2-.5 1.7-1.6-.3-1.3-.4-2.6-.4-4 0-8 6.5-14.5 14.5-14.5S50 25.2 50 33.2c0 1.4-.1 2.7-.4 4-.3 1.1.7 2 1.7 1.6C58.5 36 63 29.5 63 22c0-10-8-18-18-18h-19z" transform="translate(-6 -1)" fill="url(#holoGrad)"/></svg>
+                  <svg width="24" height="24" viewBox="0 0 52 52" fill="none"><path d="M26 4c-10 0-18 8-18 18 0 7.5 4.5 14 11.5 16.8 1 .4 2-.5 1.7-1.6-.3-1.3-.4-2.6-.4-4 0-8 6.5-14.5 14.5-14.5S50 25.2 50 33.2c0 1.4-.1 2.7-.4 4-.3 1.1.7 2 1.7 1.6C58.5 36 63 29.5 63 22c0-10-8-18-18-18h-19z" transform="translate(-6 -1)" fill="url(#holoGrad)"/></svg>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Logo C：水滴棱镜 -->
+          <div class="logo-scheme holo-panel">
+            <div class="logo-scheme-header">
+              <svg viewBox="0 0 52 52" fill="none">
+                <path d="M26 4c-10 0-18 8-18 18 0 7.5 4.5 14 11.5 16.8 1 .4 2-.5 1.7-1.6-.3-1.3-.4-2.6-.4-4 0-8 6.5-14.5 14.5-14.5S50 25.2 50 33.2c0 1.4-.1 2.7-.4 4-.3 1.1.7 2 1.7 1.6C58.5 36 63 29.5 63 22c0-10-8-18-18-18h-19z" transform="translate(-6 -1)" fill="url(#holoGrad)" opacity="0.2" stroke="url(#holoGrad)" stroke-width="2"/>
+                <path d="M26 18l9 15.5H17L26 18z" fill="rgba(255,255,255,0.9)"/>
+                <path d="M26 18l4.5 15.5" stroke="#00F0FF" stroke-width="2" stroke-linecap="round"/>
+                <path d="M26 18l-4.5 15.5" stroke="#B76DFE" stroke-width="2" stroke-linecap="round"/>
+                <path d="M21.5 33.5h9" stroke="#FF6BB5" stroke-width="2" stroke-linecap="round"/>
+              </svg>
+              <div>
+                <h3 class="logo-scheme-title">方案 C：Droplet Prism · 水滴棱镜</h3>
+                <p class="logo-scheme-subtitle">水滴外形 + 内部棱镜折射，象征 AI 洞察与数据分解</p>
+              </div>
+            </div>
+            <div class="logo-showcase-grid">
+              <div class="logo-showcase-item dark">
+                <span>暗色渐变</span>
+                <svg width="80" height="80" viewBox="0 0 52 52" fill="none">
+                  <path d="M26 4c-10 0-18 8-18 18 0 7.5 4.5 14 11.5 16.8 1 .4 2-.5 1.7-1.6-.3-1.3-.4-2.6-.4-4 0-8 6.5-14.5 14.5-14.5S50 25.2 50 33.2c0 1.4-.1 2.7-.4 4-.3 1.1.7 2 1.7 1.6C58.5 36 63 29.5 63 22c0-10-8-18-18-18h-19z" transform="translate(-6 -1)" fill="url(#holoGrad)" opacity="0.2" stroke="url(#holoGrad)" stroke-width="2"/>
+                  <path d="M26 18l9 15.5H17L26 18z" fill="rgba(255,255,255,0.9)"/>
+                </svg>
+              </div>
+              <div class="logo-showcase-item light">
+                <span>亮色单色</span>
+                <svg width="60" height="60" viewBox="0 0 52 52" fill="none">
+                  <path d="M26 4c-10 0-18 8-18 18 0 7.5 4.5 14 11.5 16.8 1 .4 2-.5 1.7-1.6-.3-1.3-.4-2.6-.4-4 0-8 6.5-14.5 14.5-14.5S50 25.2 50 33.2c0 1.4-.1 2.7-.4 4-.3 1.1.7 2 1.7 1.6C58.5 36 63 29.5 63 22c0-10-8-18-18-18h-19z" transform="translate(-6 -1)" fill="#0F172A"/>
+                  <path d="M26 18l9 15.5H17L26 18z" fill="#F5F7FB"/>
+                </svg>
+              </div>
+              <div class="logo-showcase-item glass">
+                <span>玻璃质感</span>
+                <svg width="60" height="60" viewBox="0 0 52 52" fill="none">
+                  <path d="M26 4c-10 0-18 8-18 18 0 7.5 4.5 14 11.5 16.8 1 .4 2-.5 1.7-1.6-.3-1.3-.4-2.6-.4-4 0-8 6.5-14.5 14.5-14.5S50 25.2 50 33.2c0 1.4-.1 2.7-.4 4-.3 1.1.7 2 1.7 1.6C58.5 36 63 29.5 63 22c0-10-8-18-18-18h-19z" transform="translate(-6 -1)" fill="url(#holoGradLight)" opacity="0.15" stroke="url(#holoGradLight)" stroke-width="2"/>
+                </svg>
+              </div>
+              <div class="logo-showcase-item dark">
+                <span>小尺寸</span>
+                <div style="display:flex;gap:12px;align-items:center;">
+                  <svg width="32" height="32" viewBox="0 0 52 52" fill="none"><path d="M26 4c-10 0-18 8-18 18 0 7.5 4.5 14 11.5 16.8 1 .4 2-.5 1.7-1.6-.3-1.3-.4-2.6-.4-4 0-8 6.5-14.5 14.5-14.5S50 25.2 50 33.2c0 1.4-.1 2.7-.4 4-.3 1.1.7 2 1.7 1.6C58.5 36 63 29.5 63 22c0-10-8-18-18-18h-19z" transform="translate(-6 -1)" fill="url(#holoGrad)"/></svg>
+                  <svg width="24" height="24" viewBox="0 0 52 52" fill="none"><path d="M26 4c-10 0-18 8-18 18 0 7.5 4.5 14 11.5 16.8 1 .4 2-.5 1.7-1.6-.3-1.3-.4-2.6-.4-4 0-8 6.5-14.5 14.5-14.5S50 25.2 50 33.2c0 1.4-.1 2.7-.4 4-.3 1.1.7 2 1.7 1.6C58.5 36 63 29.5 63 22c0-10-8-18-18-18h-19z" transform="translate(-6 -1)" fill="url(#holoGrad)"/></svg>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 商品编辑页 -->
+      <section class="page" id="page-editor">
+        <div class="page-header">
+          <h1>编辑商品</h1>
+          <p>全息玻璃卡片 + 圆润组件 + 右侧 sticky 辅助轨</p>
+        </div>
+
+        <div class="editor-layout">
+          <div>
+            <div class="card holo-panel">
+              <h2 class="card-title">基本信息 <span class="badge badge-primary" style="margin-left:auto;">已完成</span></h2>
+              <div class="form-row">
+                <div class="input-group">
+                  <label class="input-label">商品标题 <span class="req">*</span></label>
+                  <input class="input" value="智能无线蓝牙耳机 Pro 2026" />
+                </div>
+                <div class="input-group">
+                  <label class="input-label">SKU <span class="req">*</span></label>
+                  <input class="input" value="SKU-2026-8842" />
+                </div>
+              </div>
+              <div class="input-group">
+                <label class="input-label">商品描述</label>
+                <textarea class="textarea">最新蓝牙 5.4 技术，主动降噪，续航 36 小时。</textarea>
+              </div>
+            </div>
+
+            <div class="card holo-panel">
+              <h2 class="card-title">商品图片</h2>
+              <div class="image-grid">
+                <div class="image-thumb"><img src="https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=400&q=80" /><span class="main-tag">主图</span></div>
+                <div class="image-thumb"><img src="https://images.unsplash.com/photo-1572569028738-411a197b83cd?w=400&q=80" /></div>
+                <div class="image-thumb"><img src="https://images.unsplash.com/photo-1546868871-7041f2a55e12?w=400&q=80" /></div>
+                <div class="image-thumb" style="display:flex;align-items:center;justify-content:center;color:var(--text-2);font-size:24px;">+</div>
+              </div>
+            </div>
+          </div>
+
+          <aside class="editor-sidebar">
+            <div class="card holo-panel" style="text-align:center;">
+              <h2 class="card-title" style="justify-content:center;">预览</h2>
+              <img src="https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=400&q=80" style="width:100%;border-radius:16px;margin-bottom:12px;" />
+              <div style="font-family:'JetBrains Mono',monospace;font-size:22px;color:var(--primary);font-weight:700;">$59.90</div>
+            </div>
+            <div class="card holo-panel" style="display:flex;gap:12px;">
+              <button class="btn btn-primary" style="flex:1;">保存</button>
+              <button class="btn btn-secondary" style="flex:1;">取消</button>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- 图片预览页 -->
+      <section class="page" id="page-preview">
+        <div class="page-header">
+          <h1>图片放大预览</h1>
+          <p>全息玻璃 Lightbox + 圆润导航按钮 + 缩放控制</p>
+        </div>
+        <div class="lightbox-demo holo-panel">
+          <h3 style="font-family:'Plus Jakarta Sans',sans-serif;font-size:18px;margin:0 0 8px;">点击缩略图体验预览</h3>
+          <p style="color:var(--text-2);margin:0 0 16px;">圆润图标按钮 + 胶囊缩放控制</p>
+          <div class="lightbox-thumbs">
+            <div class="lightbox-thumb active"><img src="https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=400&q=80" /></div>
+            <div class="lightbox-thumb"><img src="https://images.unsplash.com/photo-1572569028738-411a197b83cd?w=400&q=80" /></div>
+            <div class="lightbox-thumb"><img src="https://images.unsplash.com/photo-1546868871-7041f2a55e12?w=400&q=80" /></div>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:center;gap:12px;margin-top:24px;">
+            <button class="icon-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M15 18l-6-6 6-6"/></svg></button>
+            <button class="btn btn-primary btn-pill">缩放 100%</button>
+            <button class="icon-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M9 18l6-6-6-6"/></svg></button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 用户评价页 -->
+      <section class="page" id="page-reviews">
+        <div class="page-header">
+          <h1>用户评价</h1>
+          <p>全息玻璃评价卡片 + 圆润头像 + 胶囊标签</p>
+        </div>
+        <div class="reviews-layout">
+          <aside class="card holo-panel" style="height:fit-content;text-align:center;">
+            <h2 class="card-title" style="justify-content:center;">评分概览</h2>
+            <div class="rating-big">4.7</div>
+            <div class="stars-big">★★★★★</div>
+            <p style="color:var(--text-2);font-size:13px;">128 条评价</p>
+            <div style="margin-top:20px;text-align:left;">
+              <div class="rating-bar"><span>5★</span><div class="bar"><div class="bar-fill" style="width:78%"></div></div></div>
+              <div class="rating-bar"><span>4★</span><div class="bar"><div class="bar-fill" style="width:14%"></div></div></div>
+              <div class="rating-bar"><span>3★</span><div class="bar"><div class="bar-fill" style="width:5%"></div></div></div>
+            </div>
+          </aside>
+          <div style="display:flex;flex-direction:column;gap:16px;">
+            <div class="review-item holo-panel">
+              <div class="review-header">
+                <div class="review-avatar">AK</div>
+                <div><div class="review-name">Alex K.</div><div class="review-date">2026-07-28</div></div>
+                <div class="review-rating">★★★★★</div>
+              </div>
+              <p class="review-text">产品质量超出预期，降噪效果非常明显，物流也很快。</p>
+              <div style="display:flex;gap:8px;">
+                <span class="badge badge-primary">质量好</span>
+                <span class="badge badge-secondary">物流快</span>
+              </div>
+            </div>
+            <div class="review-item holo-panel">
+              <div class="review-header">
+                <div class="review-avatar" style="background:linear-gradient(135deg,var(--primary),var(--secondary));">MN</div>
+                <div><div class="review-name">Maria N.</div><div class="review-date">2026-07-25</div></div>
+                <div class="review-rating">★★★★☆</div>
+              </div>
+              <p class="review-text">整体不错，性价比很高。唯一的小问题是说明书只有英文。</p>
+              <div style="display:flex;gap:8px;">
+                <span class="badge badge-accent">性价比高</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <p>AI 选品台 · 全息玻璃 V2 视觉展示 · 圆润组件 · 明暗双模式 · 水滴 Logo</p>
+    </footer>
+  </div>
+
+  <script>
+    // 主题切换
+    const themeToggle = document.getElementById('themeToggle');
+    const thumb = themeToggle.querySelector('.thumb');
+    function updateThemeIcon() {
+      const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+      thumb.textContent = isLight ? '☀' : '☾';
+    }
+    themeToggle.addEventListener('click', () => {
+      const current = document.documentElement.getAttribute('data-theme');
+      const next = current === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+      localStorage.setItem('theme', next);
+      updateThemeIcon();
+    });
+    const saved = localStorage.getItem('theme');
+    if (saved) document.documentElement.setAttribute('data-theme', saved);
+    updateThemeIcon();
+
+    // 页面切换
+    document.querySelectorAll('.nav-tab').forEach(tab => {
+      tab.addEventListener('click', () => {
+        document.querySelectorAll('.nav-tab').forEach(t => t.classList.remove('active'));
+        document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+        tab.classList.add('active');
+        document.getElementById('page-' + tab.dataset.page).classList.add('active');
+      });
+    });
+  </script>
+</body>
+</html>
