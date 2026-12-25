@@ -1,0 +1,196 @@
+{
+  "schema_version": "1.0",
+  "policy_id": "ozon-independent-blue-ocean-v1",
+  "name": "独立建卡蓝海档（抗压梯度）",
+  "platform": "ozon",
+  "builtin": true,
+  "description": "面向独立建卡与中尾蓝海品，覆盖搜前价格战/大件拦截与搜后 8% 降价及物流压线双重抗压校验，采用连续梯度评分",
+  "pricing_basis_chain": ["deal_price", "cross_border_p25", "listing_price"],
+  "gates": [
+    {
+      "id": "min_sales",
+      "stage": "pre_source",
+      "enabled": true,
+      "metric": "demand.monthly_sales",
+      "op": "gte",
+      "value": { "type": "int", "value": 15 },
+      "reject_code": "low_monthly_sales",
+      "reason_template": "月销量低于独立建卡蓝海下限（15 件）"
+    },
+    {
+      "id": "min_turnover_pct",
+      "stage": "pre_source",
+      "enabled": true,
+      "metric": "demand.turnover_pct",
+      "op": "gte",
+      "value": { "type": "decimal", "value": "0" },
+      "reject_code": "negative_monthly_turnover",
+      "reason_template": "月周转动态为负（动销下滑），已拦截"
+    },
+    {
+      "id": "deal_price_band",
+      "stage": "pre_source",
+      "enabled": true,
+      "metric": "deal.price_cny",
+      "op": "between",
+      "value": {
+        "type": "decimal_range",
+        "value": { "min": "65", "max": "500" }
+      },
+      "reject_code": "deal_price_out_of_range",
+      "reason_template": "真实成交价不在 65～500 元目标价格带内"
+    },
+    {
+      "id": "red_ocean_sellers",
+      "stage": "pre_source",
+      "enabled": true,
+      "metric": "competition.count",
+      "op": "lt",
+      "value": { "type": "int", "value": 80 },
+      "reject_code": "red_ocean_sellers",
+      "reason_template": "在售卖家达到或超过 80 人，竞争偏拥挤"
+    },
+    {
+      "id": "high_return_rate",
+      "stage": "pre_source",
+      "enabled": true,
+      "metric": "risk.return_cancel_rate",
+      "op": "lte",
+      "value": { "type": "decimal", "value": "0.15" },
+      "reject_code": "high_return_rate",
+      "reason_template": "退货取消率超过 15% 上限"
+    },
+    {
+      "id": "price_war_floor",
+      "stage": "pre_source",
+      "enabled": true,
+      "metric": "price_war_ratio",
+      "op": "gte",
+      "value": { "type": "decimal", "value": "0.70" },
+      "reject_code": "price_war_severe",
+      "reason_template": "最低跟卖价与成交价之比低于 0.70，疑似恶性价格战"
+    },
+    {
+      "id": "max_weight_g",
+      "stage": "pre_source",
+      "enabled": true,
+      "metric": "fulfillment.weight_g",
+      "op": "lte",
+      "value": { "type": "int", "value": 5000 },
+      "reject_code": "overweight_item",
+      "reason_template": "商品实重超过 5000g 物流风控上限"
+    },
+    {
+      "id": "max_side_mm",
+      "stage": "pre_source",
+      "enabled": true,
+      "metric": "fulfillment.max_side_mm",
+      "op": "lte",
+      "value": { "type": "int", "value": 600 },
+      "reject_code": "oversize_side",
+      "reason_template": "包装最长边超过 600mm 上限"
+    },
+    {
+      "id": "risk_keyword_block",
+      "stage": "pre_source",
+      "enabled": true,
+      "metric": "risk_keyword_hit",
+      "op": "eq",
+      "value": { "type": "bool", "value": false },
+      "reject_code": "risk_keyword_blocked",
+      "reason_template": "标题命中高危禁运/敏感词"
+    },
+    {
+      "id": "zero_source_floor",
+      "stage": "pre_source",
+      "enabled": true,
+      "plugin": "zero_source_breakeven_floor",
+      "reject_code": "zero_source_unprofitable",
+      "reason_template": "真实成交价低于零采购保本底线"
+    },
+    {
+      "id": "has_valid_source",
+      "stage": "post_source",
+      "enabled": true,
+      "metric": "post.has_valid_source",
+      "op": "eq",
+      "value": { "type": "bool", "value": true },
+      "reject_code": "no_valid_source",
+      "reason_template": "未找到有效同款货源"
+    },
+    {
+      "id": "above_breakeven",
+      "stage": "post_source",
+      "enabled": true,
+      "metric": "post.above_breakeven",
+      "op": "eq",
+      "value": { "type": "bool", "value": true },
+      "reject_code": "below_breakeven",
+      "reason_template": "真实成交价低于盈亏平衡价"
+    },
+    {
+      "id": "min_profit_cny",
+      "stage": "post_source",
+      "enabled": true,
+      "metric": "post.expected_profit_cny",
+      "op": "gte",
+      "value": { "type": "decimal", "value": "15" },
+      "reject_code": "profit_below_floor",
+      "reason_template": "单件预期净利润低于 ¥15 下限"
+    },
+    {
+      "id": "min_expected_margin",
+      "stage": "post_source",
+      "enabled": true,
+      "metric": "post.expected_margin",
+      "op": "gte",
+      "value": { "type": "decimal", "value": "0.22" },
+      "reject_code": "margin_below_target",
+      "reason_template": "真实成交价预期净利率低于 22%"
+    },
+    {
+      "id": "drop_8pct_stress",
+      "stage": "post_source",
+      "enabled": true,
+      "metric": "post.price_drop_8pct_margin",
+      "op": "gte",
+      "value": { "type": "decimal", "value": "0.08" },
+      "reject_code": "drop_stress_failed",
+      "reason_template": "降价 8% 后抗压净利率低于 8%"
+    },
+    {
+      "id": "tier_boundary_stress",
+      "stage": "post_source",
+      "enabled": true,
+      "metric": "post.next_shipping_tier_margin",
+      "op": "gte",
+      "value": { "type": "decimal", "value": "0.10" },
+      "reject_code": "tier_stress_failed",
+      "reason_template": "重量/尺寸压线若升档运费，净利率低于 10%"
+    },
+    {
+      "id": "red_ocean_squeeze",
+      "stage": "post_source",
+      "enabled": true,
+      "plugin": "red_ocean_price_squeeze",
+      "params": {
+        "min_sellers": { "type": "int", "value": 30 },
+        "breakeven_mult": { "type": "decimal", "value": "1.20" }
+      },
+      "reject_code": "red_ocean_price_squeeze",
+      "reason_template": "竞争偏高且成交价未高于保本价 1.20 倍，存在红海价格挤压"
+    }
+  ],
+  "scoring": {
+    "plugin": "blue_ocean_gradient_v2",
+    "missing_data_neutral_score": 50,
+    "grade_thresholds": { "s": 80, "a": 65, "b": 50 },
+    "dimensions": [
+      { "key": "demand", "weight": 25, "enabled": true },
+      { "key": "price_space", "weight": 30, "enabled": true },
+      { "key": "competition", "weight": 20, "enabled": true },
+      { "key": "fulfillment", "weight": 15, "enabled": true },
+      { "key": "risk_health", "weight": 10, "enabled": true }
+    ]
+  }
+}

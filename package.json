@@ -1,0 +1,25 @@
+{
+  "name": "ai-product-tool",
+  "version": "1.0.0",
+  "description": "面向跨境卖家（Ozon / Wildberries 俄罗斯市场）的个人选品 - 上架工具。复刻「毛子 ERP」视频中的 AI 选品全流程：**创建任务 → 采集箱（抓 Ozon 商品 + 1688 货源）→ 选货源 / 调定价 → 批量上架**。",
+  "main": "extract_values.js",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "build": "bash build.sh"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "electron": "^43.1.1",
+    "playwright": "^1.66.0"
+  },
+  "dependencies": {
+    "jsdom": "^29.1.1",
+    "puppeteer-core": "^25.3.0"
+  }
+}

@@ -1,0 +1,109 @@
+[workspace]
+resolver = "2"
+members = [
+    ".",
+    "crates/platform-spi",
+    "crates/selection-core",
+    "crates/selection-store",
+]
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+too_many_lines = "warn"
+
+[package]
+name = "ai-product-tool-server"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "ai_tool_core"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ai-tool-server"
+path = "src/main.rs"
+
+# 存量回填：对已采集商品重跑 PDP 结构化补全（品牌/图集/特性/条码/尺寸）。
+[[bin]]
+name = "backfill-pdp-struct"
+path = "src/bin/backfill_pdp_struct.rs"
+
+[[bin]]
+name = "backfill-follow"
+path = "src/bin/backfill_follow.rs"
+
+# 排查用：打印本地类目召回 Top15 与分数。
+[[bin]]
+name = "debug-category-match"
+path = "src/bin/debug_category_match.rs"
+
+# 排查用：查 seller-tree 原始 cid（99999999 等占位节点）。
+[[bin]]
+name = "inspect-seller-tree-cid"
+path = "src/bin/inspect_seller_tree_cid.rs"
+
+# 旧类目表 → 统一类目目录的一次性迁移（属性 285MB 必须保留，类目名由同步回填）。
+[[bin]]
+name = "migrate-category-catalog"
+path = "src/bin/migrate_category_catalog.rs"
+
+
+[dependencies]
+tokio = { version = "1", features = ["full"] }
+axum = { version = "0.7", features = ["multipart"] }
+tower-http = { version = "0.5", features = ["cors", "fs"] }
+# 关闭 reqwest 默认特性里的 system-proxy / macos-system-configuration，
+# 否则它会自动读取 macOS 系统代理（Clash 设的 127.0.0.1:7890），
+# 导致 Ozon/汇率等请求被静默转发到代理并触发 403/antibot。
+# 注意：这**只**关闭「读 macOS/Windows 系统配置」这一层；hyper-util 的
+# Matcher::from_system() 仍会无条件读 HTTP_PROXY/HTTPS_PROXY/ALL_PROXY（含小写）。
+# 因此进程入口由 egress::enforce_direct_egress() 清除这些变量，
+# 未显式声明代理的 Client::new() / Client::builder() 才会真正直连。
+# 2026-11-11 起默认全链路不走任何代理；OZON_PROXY_URL 仅为默认关闭的回滚开关。
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "cookies", "gzip", "deflate", "charset", "http2"] }
+rusqlite = { version = "0.31", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+scraper = "0.20"
+anyhow = "1"
+url = "2"
+log = "0.4"
+env_logger = "0.11"
+chrono = "0.4"
+rand = "0.8"
+async-trait = "0.1"
+regex = "1"
+base64 = "0.22"
+# 草稿导出 xlsx：直接在 Ozon 官方模板的 zip 包内替换「模板」表数据行，
+# 其余 9 张表 / 样式 / 下拉校验按原始字节保留。不用 xlsx 读写库，因为
+# umya-spreadsheet 1.2.7 会惰性加载并写空该模板的所有单元格（实测）。
+# zip 0.6.6 已在依赖树中（原本是 umya 的间接依赖），此处转直接依赖。
+zip = { version = "0.6", default-features = false, features = ["deflate"] }
+# 俄语类目名匹配：词干化 + Jaro-Winkler 相似度（纯 Rust，无 C 工具链依赖）。
+strsim = "0.11"
+rust-stemmers = "1.2"
+# DDD 模块化演进核心域与 SPI（Phase 0 物理编译隔离，不改变产出二进制名与路径）
+platform-spi = { path = "crates/platform-spi" }
+selection-core = { path = "crates/selection-core" }
+selection-store = { path = "crates/selection-store" }
+rust_decimal = { version = "1", features = ["serde-with-str"] }
+
+[features]
+default = []
+
+# 发布构建优化：剥离符号 + 体积最小化优化 + 全程序 LTO + 单代码生成单元
+# 注：未启用 panic = "abort"，以免改变栈展开行为影响 Tauri 服务稳定性
+[profile.release]
+strip = true
+opt-level = "z"
+lto = true
+codegen-units = 1
+
+# 集成测试（tests/*_api_surface.rs）依赖：oneshot 驱动来自 tower::ServiceExt
+# （axum::ServiceExt 不提供 oneshot，且集成测试无法按名引用传递性依赖）。
+# 版本与 axum 0.7 锁定的 tower 0.5.x 对齐，不会引入新版本。
+[dev-dependencies]
+tower = "0.5"

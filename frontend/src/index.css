@@ -1,0 +1,451 @@
+@import "tailwindcss";
+
+/* ============================================================
+   Design Tokens — CSS Custom Properties (Unslop 方向)
+   Character: 冷静、精确、工业感
+   World: 工业仓库与数据终端 — 石墨灰/冷灰中性色
+   Signature: 状态点 (6px 圆点)
+   ============================================================ */
+
+@theme {
+  /* Spacing scale (4px base) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  /* Border radius - nested radius system */
+  --radius-sm: 6px;      /* buttons, inputs, badges */
+  --radius-md: 10px;     /* cards, panels */
+  --radius-lg: 12px;     /* modals, drawers */
+  --radius-xl: 16px;     /* large containers */
+  --radius-pill: 9999px; /* pills only for status dots */
+
+  /* Typography */
+  --font-heading: 'Inter', 'SF Pro Display', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  --font-body: 'Inter', 'SF Pro Text', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  --font-data: 'JetBrains Mono', 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Font sizes - type scale */
+  --text-display: 32px;
+  --text-h1: 24px;
+  --text-h2: 20px;
+  --text-h3: 16px;
+  --text-body: 14px;
+  --text-sm: 13px;
+  --text-xs: 12px;
+  --text-label: 11px;
+  --text-caption: 11px;
+
+  /* Line heights */
+  --leading-tight: 1.2;
+  --leading-snug: 1.3;
+  --leading-normal: 1.4;
+  --leading-relaxed: 1.5;
+
+  /* Transitions */
+  --duration-fast: 120ms;
+  --duration-normal: 180ms;
+  --duration-slow: 280ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* ============================================================
+   Color System — 单一中性色阶 + 一个强调色 + 语义色
+   Dark theme (default) — 石墨灰冷色调
+   ============================================================ */
+
+:root {
+  /* === Neutral Ramp (Graphite Cold) === */
+  --gray-50:  #f8fafc;
+  --gray-100: #f1f5f9;
+  --gray-200: #e2e8f0;
+  --gray-300: #cbd5e1;
+  --gray-400: #94a3b8;
+  --gray-500: #64748b;
+  --gray-600: #475569;
+  --gray-700: #334155;
+  --gray-800: #1e293b;
+  --gray-900: #0f172a;
+  --gray-950: #020617;
+
+  /* === Background Layers === */
+  --color-bg-deep:   var(--gray-950);
+  --color-bg:        var(--gray-900);
+  --color-bg-elevated: var(--gray-800);
+  --color-bg-hover:  var(--gray-700);
+
+  /* === Surface Layers === */
+  --color-surface:        rgba(255, 255, 255, 0.03);
+  --color-surface-elevated: rgba(255, 255, 255, 0.05);
+  --color-surface-overlay:  rgba(255, 255, 255, 0.07);
+
+  /* === Borders === */
+  --color-border:       rgba(255, 255, 255, 0.06);
+  --color-border-strong: rgba(255, 255, 255, 0.10);
+
+  /* === Text Roles (3 only) === */
+  --color-text:        #f8fafc;
+  --color-text-muted:  #94a3b8;
+  --color-text-subtle: #64748b;
+  --color-text-inverse: #0f172a;
+
+  /* === Accent (单一强调色) — 工业青色 === */
+  --color-primary:        #06d6e6;
+  --color-primary-rgb:    6, 214, 230;
+  --color-primary-weak:   rgba(6, 214, 230, 0.10);
+  --color-primary-strong: rgba(6, 214, 230, 0.20);
+  --color-primary-foreground: #08181a;
+
+  /* === Semantic Colors (toned down to sit in palette) === */
+  --color-success:        #10b981;
+  --color-success-rgb:    16, 185, 129;
+  --color-success-weak:   rgba(16, 185, 129, 0.10);
+
+  --color-warning:        #f59e0b;
+  --color-warning-rgb:    245, 158, 11;
+  --color-warning-weak:   rgba(245, 158, 11, 0.10);
+
+  --color-danger:         #ef4444;
+  --color-danger-rgb:     239, 68, 68;
+  --color-danger-weak:    rgba(239, 68, 68, 0.10);
+
+  /* === Signature Status Dot Colors === */
+  --color-status-idle:      var(--gray-500);
+  --color-status-running:   var(--color-warning);    /* 琥珀 */
+  --color-status-done:      var(--color-success);    /* 绿 */
+  --color-status-failed:    var(--color-danger);     /* 红 */
+  --color-status-pending:   var(--color-primary);    /* 青 */
+
+  /* === Focus Ring === */
+  --color-focus:      var(--color-primary);
+  --color-focus-ring: rgba(6, 214, 230, 0.35);
+
+  /* === Shadows (neutral, no colored glows) === */
+  --shadow-sm:  0 1px 2px rgba(0,0,0,0.15), 0 1px 1px rgba(0,0,0,0.1);
+  --shadow-md:  0 4px 16px rgba(0,0,0,0.20), 0 2px 4px rgba(0,0,0,0.12);
+  --shadow-lg:  0 12px 32px rgba(0,0,0,0.25), 0 4px 8px rgba(0,0,0,0.15);
+  --shadow-xl:  0 20px 48px rgba(0,0,0,0.30), 0 8px 16px rgba(0,0,0,0.18);
+  --shadow-card: 0 2px 8px rgba(0,0,0,0.15), inset 0 1px 0 rgba(255,255,255,0.03);
+  --shadow-card-hover: 0 8px 24px rgba(0,0,0,0.22), inset 0 1px 0 rgba(255,255,255,0.05);
+}
+
+/* ============================================================
+   Light Theme — 同一中性色阶反转
+   ============================================================ */
+[data-theme="light"] {
+  --color-bg-deep:   var(--gray-100);
+  --color-bg:        var(--gray-50);
+  --color-bg-elevated: var(--gray-100);
+  --color-bg-hover:  var(--gray-200);
+
+  --color-surface:        rgba(15, 23, 42, 0.03);
+  --color-surface-elevated: rgba(15, 23, 42, 0.05);
+  --color-surface-overlay:  rgba(15, 23, 42, 0.07);
+
+  --color-border:       rgba(15, 23, 42, 0.06);
+  --color-border-strong: rgba(15, 23, 42, 0.10);
+
+  --color-text:        #0f172a;
+  --color-text-muted:  #64748b;
+  --color-text-subtle: #94a3b8;
+  --color-text-inverse: #f8fafc;
+
+  --color-primary:        #0099aa;
+  --color-primary-rgb:    0, 153, 170;
+  --color-primary-weak:   rgba(0, 153, 170, 0.10);
+  --color-primary-strong: rgba(0, 153, 170, 0.20);
+  --color-primary-foreground: #ffffff;
+
+  --color-success:        #059669;
+  --color-success-rgb:    5, 150, 105;
+  --color-success-weak:   rgba(5, 150, 105, 0.10);
+
+  --color-warning:        #b45309;
+  --color-warning-rgb:    180, 83, 9;
+  --color-warning-weak:   rgba(180, 83, 9, 0.10);
+
+  --color-danger:         #dc2626;
+  --color-danger-rgb:     220, 38, 38;
+  --color-danger-weak:    rgba(220, 38, 38, 0.10);
+
+  --color-focus:      var(--color-primary);
+  --color-focus-ring: rgba(0, 153, 170, 0.35);
+
+  --shadow-sm:  0 1px 2px rgba(15,23,42,0.06), 0 1px 1px rgba(15,23,42,0.04);
+  --shadow-md:  0 4px 16px rgba(15,23,42,0.08), 0 2px 4px rgba(15,23,42,0.05);
+  --shadow-lg:  0 12px 32px rgba(15,23,42,0.10), 0 4px 8px rgba(15,23,42,0.06);
+  --shadow-xl:  0 20px 48px rgba(15,23,42,0.12), 0 8px 16px rgba(15,23,42,0.07);
+  --shadow-card: 0 2px 8px rgba(15,23,42,0.06), inset 0 1px 0 rgba(255,255,255,0.8);
+  --shadow-card-hover: 0 8px 24px rgba(15,23,42,0.10), inset 0 1px 0 rgba(255,255,255,0.9);
+}
+
+/* ============================================================
+   Base Styles
+   ============================================================ */
+
+* {
+  box-sizing: border-box;
+}
+
+html, body, #root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: var(--text-body);
+  line-height: var(--leading-relaxed);
+  color: var(--color-text);
+  background-color: var(--color-bg);
+  /* 单一微妙渐变背景，无多层彩色光晕 */
+  background-image:
+    radial-gradient(ellipse 60% 50% at 90% -10%, var(--color-primary-weak), transparent 70%),
+    radial-gradient(ellipse 50% 40% at 10% 110%, var(--color-warning-weak), transparent 65%),
+    linear-gradient(180deg, var(--color-bg-deep) 0%, var(--color-bg) 100%);
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  transition: background-color var(--duration-normal) var(--ease-out), color var(--duration-normal) var(--ease-out);
+}
+
+/* Focus visible for accessibility */
+:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+/* Scrollbar — 细且中性 */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--color-text-subtle) 30%, transparent);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--color-text-subtle) 50%, transparent);
+}
+
+/* Selection */
+::selection {
+  background: var(--color-primary-weak);
+  color: var(--color-primary);
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ============================================================
+   Utility Classes
+   ============================================================ */
+
+.text-balance {
+  text-wrap: balance;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+  font-family: var(--font-data);
+}
+
+/* Glass morphism — 极度克制 */
+.glass {
+  background: var(--color-surface);
+  backdrop-filter: blur(16px) saturate(160%);
+  border: 1px solid var(--color-border);
+}
+
+.glass-elevated {
+  background: var(--color-surface-elevated);
+  backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid var(--color-border-strong);
+}
+
+/* Shimmer for loading states */
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+.shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--color-surface) 25%,
+    var(--color-surface-elevated) 50%,
+    var(--color-surface) 75%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite;
+}
+
+/* Status dot animation for running state */
+@keyframes status-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+
+.status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.status-dot--idle      { background: var(--color-status-idle); }
+.status-dot--running   { background: var(--color-status-running); animation: status-pulse 1.2s ease-in-out infinite; }
+.status-dot--done      { background: var(--color-status-done); }
+.status-dot--failed    { background: var(--color-status-failed); }
+.status-dot--pending   { background: var(--color-status-pending); }
+
+/* Slide animations — 单一缓动曲线 */
+@keyframes slide-in-from-right {
+  from { transform: translateX(100%); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+
+@keyframes slide-in-from-bottom {
+  from { transform: translateY(100%); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+.animate-slide-in-right { animation: slide-in-from-right var(--duration-normal) var(--ease-out) forwards; }
+.animate-slide-in-bottom { animation: slide-in-from-bottom var(--duration-normal) var(--ease-out) forwards; }
+.animate-fade-in { animation: fade-in var(--duration-fast) var(--ease-out) forwards; }
+.animate-fade-out { animation: fade-out var(--duration-fast) var(--ease-out) forwards; }
+
+/* ============================================================
+   Unslop Bridge — 旧组件类 → 新设计令牌
+
+   styles.css 中约 2000 行组件样式仍被全部页面使用（.btn/.card/.badge/
+   .collection-table/.cfg-* 等）。这些类只认旧变量名（--bg/--primary/
+   --glow-*），因此在这里按同等选择器覆盖旧变量，让所有页面一次性统一到
+   「石墨灰中性色 + 单一青色强调色 + 无光晕」的新方向，而无需改动任何
+   页面 JSX（保留全部业务逻辑）。
+
+   index.css 在 styles.css 之后加载，同名令牌（--shadow-* / --radius-sm）
+   已由上面覆盖；这里只处理 styles.css 独有的旧变量名。
+   ============================================================ */
+:root,
+[data-theme="dark"] {
+  /* 背景 / 表面 / 描边：全部指向新中性色阶 */
+  --bg-deep: var(--color-bg-deep);
+  --bg-base: var(--color-bg);
+  --bg: var(--color-bg);
+  --surface: var(--color-surface);
+  --surface-2: var(--color-surface-elevated);
+  --surface-3: var(--color-surface);
+  --border: var(--color-border);
+  --border-strong: var(--color-border-strong);
+
+  /* 文本三档 */
+  --text: var(--color-text);
+  --text-2: var(--color-text-muted);
+  --text-3: var(--color-text-subtle);
+
+  /* 强调色收敛为单一青色：secondary/accent 不再各自发光 */
+  --primary: var(--color-primary);
+  --primary-weak: var(--color-primary-weak);
+  --secondary: var(--color-primary-strong);
+  --secondary-weak: var(--color-primary-weak);
+  --accent: var(--color-primary);
+  --accent-weak: var(--color-primary-weak);
+
+  /* 语义色同步 */
+  --success: var(--color-success);
+  --success-weak: var(--color-success-weak);
+  --warning: var(--color-warning);
+  --warning-weak: var(--color-warning-weak);
+  --danger: var(--color-danger);
+  --danger-weak: var(--color-danger-weak);
+
+  /* 光晕全部关闭（signature 只用 6px 状态点，不用发光） */
+  --glow-primary: none;
+  --glow-secondary: none;
+  --glow-accent: none;
+
+  /* 圆角收敛：卡片 10px / 控件 6px，去掉 22px 胶囊感 */
+  --radius: var(--radius-md);
+
+  /* 固定区域（侧栏/顶部栏/表头/表格固定列）专用实色背景。
+     --surface 是半透明叠色，盖不住横向滚动的内容，会造成文字透出重叠。 */
+  --surface-solid: var(--color-bg-elevated);
+  --surface-solid-2: var(--color-bg);
+}
+
+[data-theme="light"] {
+  --bg-deep: var(--color-bg-deep);
+  --bg-base: var(--color-bg);
+  --bg: var(--color-bg);
+  --surface: var(--color-surface);
+  --surface-2: var(--color-surface-elevated);
+  --surface-3: var(--color-surface);
+  --border: var(--color-border);
+  --border-strong: var(--color-border-strong);
+
+  --text: var(--color-text);
+  --text-2: var(--color-text-muted);
+  --text-3: var(--color-text-subtle);
+
+  --primary: var(--color-primary);
+  --primary-weak: var(--color-primary-weak);
+  --secondary: var(--color-primary-strong);
+  --secondary-weak: var(--color-primary-weak);
+  --accent: var(--color-primary);
+  --accent-weak: var(--color-primary-weak);
+
+  --success: var(--color-success);
+  --success-weak: var(--color-success-weak);
+  --warning: var(--color-warning);
+  --warning-weak: var(--color-warning-weak);
+  --danger: var(--color-danger);
+  --danger-weak: var(--color-danger-weak);
+
+  --glow-primary: none;
+  --glow-secondary: none;
+  --glow-accent: none;
+  --radius: var(--radius-md);
+
+  /* 固定区域实色背景（浅色主题：纯白卡片 + 浅灰表头） */
+  --surface-solid: #ffffff;
+  --surface-solid-2: var(--color-bg-elevated);
+}
+
+/* 背景：去掉多色径向光斑，只留一层极轻的中性纵向过渡 */
+body {
+  background-image: linear-gradient(180deg, var(--color-bg-deep) 0%, var(--color-bg) 100%);
+}
+
+/* ============================================================
+   Tailwind v4 - imported above
+   ============================================================ */

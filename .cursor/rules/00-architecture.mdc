@@ -1,0 +1,17 @@
+---
+description: 权威架构边界、模块化单体 Workspace 隔离与瘦前端开发规范（所有 Agent 必须遵守）
+globs:
+alwaysApply: true
+---
+
+# 仓库权威规范入口
+
+在编写或修改任何代码前，请务必阅读仓库根目录 **`AGENTS.md`** 与 **`docs/系统演进架构蓝图-DDD与平台化演进指南.md`**（以及 `docs/adr/`）。
+
+## 不可违背的 6 条硬红线
+1. **物理依赖隔离**：`server/crates/platform-spi` 与 `server/crates/selection-core` 为零 I/O 纯函数计算内核（不采用重型 DDD 分层），严禁引入 `rusqlite`/`sqlx`/`axum`/`reqwest`/`tokio`，严禁 `ozon`/`maozi` 等平台硬编码，严禁 `serde_json::Value` 与全局单例。
+2. **严格瘦前端（Thin Client）**：前端严禁包含利润计算、定价公式、税费率、策略阈值判定等任何业务逻辑，严禁直连外部三方业务 API；一切核心计算由后端完成下发。
+3. **前端增量 TypeScript**：`frontend/src/contracts/`、`frontend/src/clients/`、`frontend/src/components/selection/` 及所有新增功能目录强制使用 `.ts` / `.tsx`（严格模式，禁 `any`、禁 `!`）并通过 Biome 校验。
+4. **数据库可切换边界**：新 Repository Trait 必须带 `&self` 并使用强类型 Filter（禁传 `where_sql`、禁返 `Value`）；新 SQL 必须使用 ANSI 子集（禁用 `INSERT OR REPLACE` / `localtime`）且编号放入 `server/migrations/`，新表必带 `tenant_id` 与 `workspace_id`。
+5. **渐进演进不破坏存量**：勿顺手重写无关 `server/src/**` 或存量 `*.jsx` 页面；勿删除 `archived/electron-app`；勿开启 `reqwest` 的 `system-proxy`。
+6. **提交前全量门禁**：完成改动后必须执行 `bash scripts/check_all.sh` 确保全绿。

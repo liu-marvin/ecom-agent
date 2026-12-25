@@ -1,0 +1,7 @@
+{
+  "name": "ozon-probe-tests",
+  "private": true,
+  "dependencies": {
+    "jsdom": "^30.0.0"
+  }
+}
