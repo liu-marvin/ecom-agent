@@ -69,7 +69,7 @@ impl SourcingService {
             json!(p.price_basis.as_str()),
             json!(it.price),
             json!(it.follow_sellers),
-            json!(it.follow_lowest),
+            json!(crate::application::offer_stats::lowest_quote(&it.follow_offers, it.follow_lowest).unwrap_or_default()),
             json!(p.source_price),
             json!(intl),
             json!(ccr),
@@ -138,9 +138,12 @@ impl SourcingService {
             json!(brand),
             json!(brand_link),
             json!(brand_id),
-            // characteristics：Ozon 商品特性（Характеристики），主采集（列表页）拿不到，
-            // 由 PDP 深采回写，此处留空对象占位。
-            json!("{}"),
+            // 保留本次核对的属性，避免异步素材补全前丢失颜色和容量。
+            json!(it.pdp.as_ref().map(|pdp| {
+                let raw: Map<String,Value> = pdp.characteristics.iter().filter_map(|row|
+                    Some((row["name"].as_str()?.to_owned(), row["value"].clone()))).collect();
+                json!({"raw":raw}).to_string()
+            }).unwrap_or_else(|| "{}".to_owned())),
             // 列表页 webSellerList 抓到的逐卖家报价分布：入库即带上，
             // 这样判定、入库定价、重算、核价弹窗读的是同一份 P25 数据。
             json!(serde_json::to_string(&it.follow_offers).unwrap_or_else(|_| "[]".to_string())),

@@ -305,14 +305,14 @@
   }
 
   const firstHref = uniqueCards.length > 0 ? uniqueCards[0].href : '';
-  // 召回上限放宽到 40：top_x 语义是「最终入库 N 条合格货源」，
+  // 召回上限放宽到 100：top_x 语义是「最终入库 N 条合格货源」，
   // 相关性闸门会淘汰错配货源，必须先留出足够候选，过滤后再取前 N 条。
-  const firstFewHrefs = uniqueCards.slice(0, 40).map(c => c.href);
+  const firstFewHrefs = uniqueCards.slice(0, 100).map(c => c.href);
   // 与 firstFewHrefs 同源、按链接索引；Rust 侧在详情页空图时按当前 href 取兜底。
   const imageByHref = {};
   const cardTitleByHref = {};
   const cardPriceByHref = {};
-  for (const c of uniqueCards.slice(0, 40)) {
+  for (const c of uniqueCards.slice(0, 100)) {
     if (c.href && c.image) imageByHref[c.href] = c.image;
     if (c.href && c.title) cardTitleByHref[c.href] = c.title;
     if (c.href && c.price > 0) cardPriceByHref[c.href] = c.price;

@@ -104,6 +104,6 @@ test("列表接口 fetch 挂起时按 AbortController 超时返回明确错误",
   onTimeout();
   const r = await resultPromise;
   assert.equal(r.ok, false);
-  assert.match(r.error, /列表接口请求超时（10000ms）/);
+  assert.match(r.error, /列表接口请求超时（35000ms）/);
   assert.ok(fetchSignal, "fetch 应收到 AbortSignal");
 });

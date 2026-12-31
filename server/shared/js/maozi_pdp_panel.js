@@ -152,7 +152,7 @@
   let sku = String(fields['SKU'] || '').replace(/[^\d]/g, '');
   if (sku) result.diagnostic.sku_source = "panel";
   if (!sku) {
-    const m = location.pathname.match(/-(\d{6,})\/?$/);
+    const m = location.pathname.match(/[-/](\d{6,})\/?$/);
     sku = m ? m[1] : '';
     if (sku) result.diagnostic.sku_source = "url";
   }
@@ -172,12 +172,12 @@
   function hasRealPanelValue(f) {
     const real = (key) => {
       const s = String(f[key] || '').trim();
-      if (!s || s === '--' || s === '—') return false;
+      if (!s || s === '--' || s === '—' || s === '暂无数据' || s === '-') return false;
       return /\d/.test(s) && Number(s.replace(/[^\d.]/g, '')) > 0;
     };
     const text = (key) => {
       const s = String(f[key] || '').trim();
-      return Boolean(s) && s !== '--' && s !== '—';
+      return Boolean(s) && s !== '--' && s !== '—' && s !== '暂无数据' && s !== '-';
     };
     return text('类目')
       || real('月销量')
@@ -190,9 +190,43 @@
       || /[1-9]\d*\s*个卖家/.test(String(f['跟卖列表'] || ''));
   }
 
+  // 只读当前商品的其他卖家组件；不把推荐卡、优惠价或卖家总数当逐店明细。
+  if (location.pathname.match(/[-/](\d+)\/?$/)?.[1] === sku) {
+    const best = document.querySelector('[data-widget="webBestSeller"]')?.innerText || '';
+    const quote = best.match(/^Есть дешевле\s+от\s+([\d\s]+(?:[.,]\d+)?)\s*₽\s+(\d+)\s*$/i);
+    const amount = Number(quote?.[1].replace(/\s/g, '').replace(',', '.'));
+    const current = Number(fields['跟卖最低价']?.match(/₽\s*([\d.]+)/)?.[1]);
+    if (amount > 0 && Number(quote[2]) > 0 && (!(current > 0) || amount < current)) {
+      fields['跟卖最低价'] = '₽' + amount;
+      fields['跟卖数量'] = quote[2];
+      result.diagnostic.quote_source = 'webBestSeller';
+    }
+    const attrs = document.querySelector('[data-widget="webCharacteristics"]')?.innerText || '';
+    const weight = attrs.match(/(?:^|\n)Вес товара, г\s*\n([\d.,]+)(?:\n|$)/);
+    if (!/\d/.test(fields['重量'] || '') && Number(weight?.[1].replace(',', '.')) > 0 &&
+        attrs.includes('Артикул\n' + sku + '\n')) {
+      fields['重量'] = weight[1].replace(',', '.') + 'g';
+      result.diagnostic.weight_source = 'webCharacteristics';
+    }
+  }
+  result.diagnostic.sales_missing = !/\d/.test(fields['月销量'] || '');
   const ready = hasRealPanelValue(fields);
   result.diagnostic.reason = ready ? "ok" : "widget_placeholder";
   result.widgets_found = ready ? 1 : 0;
   result.data[sku] = fields;
+  // 同 SKU 的商品主价；只认主价格组件，不读推荐卡、分期和划线价。
+  if (String(location.pathname).match(/(\d+)\/?$/)?.[1] === sku) {
+    const priceBox = document.querySelector('[data-widget="webPrice"]');
+    const amounts = [];
+    for (const el of priceBox?.querySelectorAll("span") || []) {
+      const value = (el.innerText || el.textContent || "").replace(/\s/g, "");
+      if (!/^\d+(?:[.,]\d+)?₽$/.test(value) || el.closest("del,s,strike")) continue;
+      if (getComputedStyle(el).textDecorationLine?.includes("line-through")) continue;
+      const n = Number(value.slice(0, -1).replace(",", "."));
+      if (n > 0 && !amounts.includes(n)) amounts.push(n);
+    }
+    const card = /[Кк]арт|[Сс]ч[её]т|[Бб]анками/.test(priceBox?.innerText || "");
+    if (!card || amounts.length >= 2) result.listingPrice = amounts[card ? 1 : 0];
+  }
   return result;
 })()

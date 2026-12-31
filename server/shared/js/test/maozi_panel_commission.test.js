@@ -16,7 +16,7 @@ function extract(panelText) {
   const el = dom.window.document.querySelector('[data-mz-widget]');
   // jsdom 不实现 innerText，探针用 innerText || textContent，这里显式定义。
   Object.defineProperty(el, 'innerText', { value: panelText, configurable: true });
-  return dom.window.eval(probe)['1801426198'] || {};
+  return dom.window.eval(probe).data['1801426198'] || {};
 }
 
 // 逐档数值精确断言：H1 混串的档数恰好也是 3，只看档数会漏网。

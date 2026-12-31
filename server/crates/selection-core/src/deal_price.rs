@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DealPriceSource {
+    /// 跟卖仅按实际最低报价核算。
+    FollowLowest,
     /// 正常采纳真实成交价（月销售额 ÷ 月销量，或面板直接观测成交价）。
     DealPrice,
     /// 原始成交价高于挂牌价 1.5 倍（疑似多规格串价）被拒采，已按降级链回退。
@@ -27,6 +29,7 @@ impl DealPriceSource {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
+            Self::FollowLowest => "follow_lowest",
             Self::DealPrice => "deal_price",
             Self::FallbackAnomalyHigh => "fallback_anomaly_high",
             Self::FallbackAnomalyLow => "fallback_anomaly_low",

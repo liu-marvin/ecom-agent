@@ -20,14 +20,14 @@ const SCHEMA_KEYS = [
   'spec', 'image', 'images', 'description', 'link', 'price_text',
   'monthly_sales_text', 'stock_text', 'moq_text', 'freight_text',
   'weight_text', 'dims_text', 'shipping_time_text', 'description_html',
-  'reference_images', 'skus', 'debug',
+  'reference_images', 'skus', 'unit_attributes', 'debug',
 ];
 const SCHEMA_TYPES = {
   spec: 'string', image: 'string', images: 'array', description: 'string',
   link: 'string', price_text: 'string', monthly_sales_text: 'string',
   stock_text: 'string', moq_text: 'string', freight_text: 'string',
   weight_text: 'string', dims_text: 'string', shipping_time_text: 'string',
-  description_html: 'string', reference_images: 'array', skus: 'array', debug: 'object',
+  description_html: 'string', reference_images: 'array', skus: 'array', unit_attributes: 'string', debug: 'object',
 };
 
 // TC01/TC02：就绪页与字段延迟页的响应上限。
@@ -272,6 +272,7 @@ async function main() {
       assertSchema(o1.result, 'TC07-B');
       const skus = o1.result.skus || [];
       assert(skus.length === 2, 'TC07-B 应提取到 2 个 SKU，实际 ' + skus.length);
+      assert(skus[0]?.stock === 9627 && skus[1]?.stock === 9999, '逐规格库存必须与价格独立解析');
       assert(skus[0] && skus[0].price === 165,
         'TC07-B ¥165 紧贴 9627件可售 不得粘连，实际 ' + JSON.stringify(skus[0]));
       assert(skus[1] && Math.abs(skus[1].price - 145.5) < 1e-6,
@@ -301,6 +302,27 @@ async function main() {
     }
   }
 
+  section('TC08 R36T：按当前颜色读取真实价格、库存与起批数');
+  const fixture = `<html><head><title>R36T 掌机</title>
+    <meta property="og:image" content="https://cbu01.alicdn.com/img/main.jpg"></head><body>
+    <h1 class="title-text">R36T 掌机</h1>
+    <div class="module-od-main-price">¥70.56</div><div>10台起批</div>
+    <div class="module-od-sku-selection">
+      <div class="sku-filter-button"><span class="label-name">白色</span></div>
+      <div class="sku-filter-button active"><span class="label-name">黑色</span></div>
+      <div class="expand-view-item"><div class="item-label">64G</div>
+        <div class="item-price-stock"><span>¥83.16</span><span>库存不足</span></div></div>
+      <div class="expand-view-item"><div class="item-label">128G</div>
+        <div class="item-price-stock"><span>¥89.47</span><span>库存200台</span></div></div>
+    </div><div class="detail-gallery"><img src="https://cbu01.alicdn.com/img/g1.jpg"></div></body></html>`;
+  const r = (await runProbe(fixture, GUARD_BUDGET_MS)).result;
+  assert(r?.moq_text.includes('10台起批'), '必须保留整页10台起批限制');
+  assert(r?.skus[0]?.spec === '黑色/64G' && r.skus[0].price === 83.16 &&
+    r.skus[0].stock === 0 && r.skus[1]?.stock === 200, '禁止跨规格借用库存或最低价');
+
+  const shipping = fixture.replace('10台起批', '商品评价 1件起批 送至 广东惠州 运费¥3起 退货包运费');
+  const ship = (await runProbe(shipping, GUARD_BUDGET_MS)).result;
+  assert(ship?.freight_text === '运费3元' && ship.debug.freight_lower_bound, '运费起价不得当作包邮');
   console.log('\n========================================');
   console.log('passed=' + passed + ' failed=' + failed);
   if (failed) {

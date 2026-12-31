@@ -34,7 +34,7 @@ impl SourcingService {
     /// 采购价、我的定价、竞品利润会连锁失真（真实事故：¥0.1 塑料袋当笔记本货源）。
     ///
     /// 返回 `Some(原因)` 表示疑似非同款；返回 `None` 表示通过。
-    /// 判据只用「价格量级」与「重量量级」两个稳定信号，避免引入脆弱的标题匹配。
+    /// 明确的整表错配优先于价格、重量和尺寸判据。
     ///
     /// 与 `relevance*` 闸门的分工：闸门在**入库前**按品类/型号/双向 5 倍价差丢弃
     /// 不相关货源（含拒因日志）；本函数是**利润判定阶段**的更宽松兜底，
@@ -45,6 +45,11 @@ impl SourcingService {
         sp: &SourceProduct,
         basis_rmb: f64,
     ) -> Option<String> {
+        if let Some(reason) =
+            super::relevance_rules::watch_conflict(&it.title, &it.category_name, sp)
+        {
+            return Some(reason.as_str().to_string());
+        }
         if basis_rmb > 0.0 && sp.price > 0.0 && sp.price < basis_rmb * MIN_SOURCE_PRICE_RATIO {
             return Some(format!(
                 "采购价 ¥{:.2} 不足商品人民币价 ¥{:.2} 的 {:.0}%，疑似非同款",
@@ -145,7 +150,7 @@ impl SourcingService {
         }
         // 国际运费（体积重量模型）；货值取采集价，供 OGL 按货值×重量自动选档
         // OGL 官方费率已为门到门全含，包含俄罗斯境内尾程派送费用，不再单独计算 tail_logistics
-        let intl = Self::compute_intl_logistics(provider, method, weight, l, w, h, it.price, logs);
+        let intl = Self::compute_intl_logistics(provider, method, weight, l, w, h, basis_rub, logs);
         let tail = 0.0;
         println!(
             "[{}][详细] sku={} 运费计算: 国际={}元 (已含尾程), 合计={}元",
@@ -191,14 +196,7 @@ impl SourcingService {
                 qualifies: false,
             });
         }
-        // 判定链使用任务默认 domestic(8.0)；入库 / 重算链使用 fp>0?fp:8.0。
-        // 两套口径由 [decision_snapshot] 的 .domestic_used 与 .cost.insert_domestic_used
-        // 分别留痕，不在此合并（终裁②只统一生效属性，未授权改定价口径）。
-        //
-        // 利润公式日志必须与判定口径完全一致：复用 build_eval_pricing_input + profit_at_price
-        // （与 decide_pricing 共享 fixed_cost/variable_rate），包含 VAT / OGL 电子服务费 /
-        // 支付手续费 / 退货准备金 / 汇损缓冲 / 包材费。此前手抄公式漏掉这些项，导致
-        // 「日志利润为正但判定利润率为负」的误导。
+        let domestic = if sp.freight_price > 0.0 { sp.freight_price } else { domestic };
         let log_input = Self::build_eval_pricing_input(
             basis_rub,
             rate,

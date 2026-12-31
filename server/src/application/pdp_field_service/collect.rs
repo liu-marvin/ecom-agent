@@ -10,9 +10,7 @@ use crate::browser_driver::BrowserDriver;
 use crate::collectors::{
     build_ozon_listing_detail, parse_ozon_variants, parse_pdp_fields, PdpFields,
 };
-use crate::enrichment_probes::{
-    EXTRACT_OZON_PDP_FIELDS_JS, OZON_PDP_STRUCT_JS, OZON_SELLER_OFFERS_JS,
-};
+use crate::enrichment_probes::{EXTRACT_OZON_PDP_FIELDS_JS, OZON_PDP_STRUCT_JS};
 use crate::persistence::repositories::{
     ListingDetailRepository, ProductSkuRepository, RusqliteListingDetailRepository,
     RusqliteProductSkuRepository,
@@ -35,13 +33,63 @@ pub(crate) async fn collect_one(driver: &dyn BrowserDriver, t: &Target) -> Outco
     }
 
     // 轮询探针直到取到数据（页面 hydrate 完成）。探针自身是「数据是否就位」的信号。
+    let known_multi = RusqliteProductSkuRepository::list_for_product(t.product_id)
+        .await
+        .is_ok_and(|rows| rows.len() > 1);
     let mut last_reason = String::from("empty");
     for attempt in 1..=PROBE_MAX_ATTEMPTS {
         match driver.evaluate(EXTRACT_OZON_PDP_FIELDS_JS).await {
             Ok(v) => {
                 let ok = v.get("ok").and_then(|x| x.as_bool()).unwrap_or(false);
                 if ok {
+                    if t.sku > 0 && !super::variant_offers::matches(&v, t.sku) {
+                        return Outcome::err(t.product_id, "详情页 SKU 未确认或跳转到其他商品");
+                    }
                     let mut fields = parse_pdp_fields(&v);
+                    // 首屏可能只含卡价和划线价，不能用未加载完成的空变体覆盖已有多规格。
+                    if (known_multi && fields.variants.is_empty())
+                        || (fields.seller_name.is_empty() && fields.available_stock < 0
+                            && fields.original_price.is_none() && fields.variants.is_empty())
+                    {
+                        last_reason = "详情或规格列表未加载完成".into();
+                        tokio::time::sleep(std::time::Duration::from_millis(PROBE_RETRY_INTERVAL_MS)).await;
+                        continue;
+                    }
+                    for item in &mut fields.variants {
+                        if super::variant_offers::matches(item, t.sku) {
+                            merge_child_into_variant(item, &v, &Value::Null);
+                        }
+                    }
+                    let mut offers = super::variant_offers::collect(
+                        driver,
+                        t,
+                        &mut fields,
+                        v["follow"]["visibleMin"] == true,
+                    )
+                    .await;
+                    if !fields.variants.iter().any(|r| {
+                        r["follow_status"]
+                            .as_str()
+                            .is_some_and(|s| s.starts_with("http-"))
+                    }) {
+                        enrich_variants_from_child_pages(driver, t, &mut fields).await;
+                    }
+                    // 子页补到主规格报价后，主商品与子表使用同一个快照。
+                    if let Some(row) = fields
+                        .variants
+                        .iter()
+                        .find(|r| super::variant_offers::matches(r, t.sku))
+                    {
+                        if let Some(low) = row["follow_lowest_price"].as_f64() {
+                            fields.follow_min_price = Some(low);
+                            offers = crate::application::offer_stats::parse_offers(
+                                row.get("follow_offers"),
+                            );
+                            if !offers.is_empty() {
+                                fields.follow_count = offers.len() as i64;
+                            }
+                        }
+                    }
                     log::info!(
                         "[PDP] 商品 {}(SKU {}) 深度采集成功: {}",
                         t.product_id,
@@ -54,9 +102,10 @@ pub(crate) async fn collect_one(driver: &dyn BrowserDriver, t: &Target) -> Outco
                         Ok(()) => {
                             // 列表页毛子 ERP 拿不到跟卖报价分布时，详情页弹层是唯一可靠来源：
                             // 复用当前已打开的页面，在页面内 fetch webSellerList，零额外导航。
-                            collect_seller_offers(driver, t).await;
-                            // 变体三价/规格若主页面未下发，逐个打开子 SKU 页面补采（best-effort）。
-                            enrich_variants_from_child_pages(driver, t, &mut fields).await;
+                            if !offers.is_empty() {
+                                crate::application::enrichment_orchestrator::seller_offers::save_product_offers(
+                                    t.product_id, offers, "RUB").await;
+                            }
                             return Outcome::ok(t.product_id, summarize(&fields, attempt));
                         }
                         Err(e) => {
@@ -81,43 +130,6 @@ pub(crate) async fn collect_one(driver: &dyn BrowserDriver, t: &Target) -> Outco
         t.product_id,
         format!("页面数据始终未就位（{}）", last_reason),
     )
-}
-
-/// 详情页「其他卖家的优惠」弹层补采跟卖报价分布（best-effort）。
-///
-/// 探针在页面内 fetch composer 弹层端点，天然带登录态与反爬 cookie，
-/// 比 Rust 侧重放更不容易被 antibot 拦。SKU 由 Rust 显式注入，避免 URL 形态变化
-/// （`?at=&sh=` / 短链）导致探针解析不到。
-async fn collect_seller_offers(driver: &dyn BrowserDriver, t: &Target) {
-    let script = if t.sku > 0 {
-        format!(
-            "try{{window.__OZON_SELLER_SKU__='{}';}}catch(e){{}}\n{}",
-            t.sku, OZON_SELLER_OFFERS_JS
-        )
-    } else {
-        OZON_SELLER_OFFERS_JS.to_string()
-    };
-    match driver.evaluate(&script).await {
-        Ok(probe) => {
-            let n =
-                crate::application::enrichment_orchestrator::seller_offers::save_offers_from_probe(
-                    t.product_id,
-                    &probe,
-                )
-                .await;
-            log::info!(
-                "[PDP] 商品 {}(SKU {}) 跟卖报价分布: {} 条",
-                t.product_id,
-                t.sku,
-                n
-            );
-        }
-        Err(e) => log::warn!(
-            "[PDP] 商品 {} 跟卖报价探针执行失败（已忽略）: {}",
-            t.product_id,
-            e
-        ),
-    }
 }
 
 /// 采集成败摘要（写日志 + 回前端，便于一眼看出拿到了什么）。
@@ -213,7 +225,7 @@ async fn enrich_variants_from_child_pages(
         .variants
         .iter()
         .enumerate()
-        .filter(|(_, v)| variant_needs_enrich(v))
+        .filter(|(_, v)| variant_needs_enrich(v) || v["follow_lowest_price"].is_null())
         .map(|(i, _)| i)
         .take(MAX_CHILD_PAGES)
         .collect();
@@ -224,24 +236,40 @@ async fn enrich_variants_from_child_pages(
     let mut enriched = 0usize;
     let mut consecutive_failures = 0usize;
     for idx in indices {
-        let Some(link) = fields.variants[idx]
-            .get("link")
-            .and_then(|x| x.as_str())
-            .filter(|s| !s.is_empty())
-        else {
+        let Some(sku) = super::variant_offers::sku(&fields.variants[idx]) else {
             continue;
         };
-        if driver.open(link, "").await.is_err() {
+        let link = format!("https://www.ozon.ru/product/{sku}/");
+        if driver.open(&link, "").await.is_err() {
             consecutive_failures += 1;
         } else {
             match driver.evaluate(EXTRACT_OZON_PDP_FIELDS_JS).await {
-                Ok(child) if child.get("ok").and_then(|x| x.as_bool()) == Some(true) => {
+                Ok(child) if child["ok"] == true && super::variant_offers::matches(&child, sku) => {
                     consecutive_failures = 0;
                     let child_struct = driver
-                        .evaluate(OZON_PDP_STRUCT_JS)
+                        .evaluate(
+                            &OZON_PDP_STRUCT_JS
+                                .replace("const specsOnly = false;", "const specsOnly = true;"),
+                        )
                         .await
                         .unwrap_or(Value::Null);
-                    merge_child_into_variant(&mut fields.variants[idx], &child, &child_struct);
+                    let row = &mut fields.variants[idx];
+                    if fields.brand.is_empty()
+                        && !child_struct["brand"]["name"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .is_empty()
+                        && sku == t.sku
+                    {
+                        fields.brand = child_struct["brand"]["name"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .into();
+                    }
+                    if super::variant_offers::retry_child(driver, row, &child).await {
+                        break;
+                    }
+                    merge_child_into_variant(row, &child, &child_struct);
                     enriched += 1;
                 }
                 _ => consecutive_failures += 1,
@@ -252,18 +280,7 @@ async fn enrich_variants_from_child_pages(
         }
     }
 
-    if enriched > 0 {
-        if let Err(e) = save_ozon_variants(t.product_id, &fields.variants).await {
-            log::warn!(
-                "[PDP] 商品 {} 回写变体明细失败（已忽略）: {}",
-                t.product_id,
-                e
-            );
-        }
-        persist_variants_and_detail(t.product_id, fields).await;
-        // 恢复主商品页面，避免后续同窗口采集受污染。
-        let _ = driver.open(&t.url, "").await;
-    }
+    // 下一商品会独立导航；直接返回，避免重复开主商品及两次写入互相覆盖。
     log::info!(
         "[PDP] 商品 {} 变体子页补采: {} 个变体已补齐",
         t.product_id,
@@ -306,18 +323,6 @@ fn merge_child_into_variant(variant: &mut Value, child: &Value, st: &Value) {
             set_num(obj, key, specs.get(key).and_then(|x| x.as_f64()));
         }
     }
-}
-
-/// 仅回写 `collected_products.ozon_variants`，避免重复执行整表 `save_pdp_fields`。
-async fn save_ozon_variants(product_id: i64, variants: &[Value]) -> Result<(), String> {
-    let json = serde_json::to_string(variants).map_err(|e| e.to_string())?;
-    crate::persistence::blocking::execute_vals_result(
-        "UPDATE collected_products SET ozon_variants=? WHERE id=?".to_string(),
-        vec![json!(json), json!(product_id)],
-    )
-    .await
-    .map(|_| ())
-    .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

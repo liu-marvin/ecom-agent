@@ -6,6 +6,8 @@ pub mod policy;
 pub mod policy_overrides;
 pub mod ports;
 pub mod scoring;
+pub mod unit_quote;
+pub mod watch_match;
 
 pub use deal_price::{resolve_deal_price, DealPriceAnomaly, DealPriceResolution, DealPriceSource};
 pub use gate::{

@@ -24,6 +24,7 @@
 // 采集链路是增益，不能因补全失败阻断主流程。
 (function () {
   'use strict';
+  const specsOnly = false;
 
   // 本探针关心的 widget 前缀（对齐扩展 lib/sku-collect.js / ozon-public-product-snapshot.js）。
   var WIDGET_PREFIXES = [
@@ -213,9 +214,10 @@
     return Object.keys(merged).length ? { states: merged, host: used } : null;
   }
 
-  async function fetchPage(url) {
+  async function fetchPage(url, signal) {
     try {
       var resp = await fetch(url, {
+        signal: signal,
         credentials: 'include',
         headers: { accept: 'application/json', 'x-o3-app-name': 'dweb_client' }
       });
@@ -616,10 +618,68 @@
 
   // webVariant.variants 每项含子商品 sku + 名称 + 图，用于「变体 SKU」面板。
   // 新版 PDP 把变体做进 webAspects（选择器式：aspectName + variants[]），两种都要认。
+  // 只接受单个卢布金额。折扣百分比、区间、卡价及其他币种都不能当常规售价。
+  function rub(v) {
+    if (v && typeof v === 'object') {
+      if (!/^RUB$/i.test(v.currencyCode || v.currency || 'RUB')) return null;
+      if (v.units != null) return rub(Number(v.units) + Number(v.nanos || 0) / 1e9);
+      return rub(v.value ?? v.text ?? v.price ?? v.amount);
+    }
+    const raw = String(v ?? '').replace(/\s/g, '').replace(/(?:₽|руб\.?|RUB)$/i, '');
+    if (!/^\d+(?:[.,]\d+)?$/.test(raw)) return null;
+    const n = Number(raw.replace(',', '.'));
+    return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null;
+  }
+
+  function addPrices(row, item) {
+    if (!item || !/^RUB$/i.test(item.currencyCode || item.currency || 'RUB')) return;
+    const price = rub(item.price ?? item.salePrice);
+    const old = rub(item.originalPrice ?? item.oldPrice ?? item.old_price);
+    if (price && !row.price) row.price = price;
+    if (old && !row.old_price && (!price || price === row.price)) row.old_price = old;
+    if (row.old_price <= row.price) delete row.old_price;
+  }
+
   function normalizeVariants(states) {
-    var out = fromVariantWidget(pickByPrefix(states, 'webVariant'));
-    if (out.length) return out;
-    return fromAspects(pickByPrefix(states, 'webAspects'));
+    const rows = new Map();
+    const widgets = fromVariantWidget(pickByPrefix(states, 'webVariant'));
+    const aspects = fromAspects(pickByPrefix(states, 'webAspects'));
+    for (const item of widgets.concat(aspects)) {
+      const row = rows.get(item.sku);
+      if (!row) rows.set(item.sku, item);
+      else {
+        addPrices(row, item);
+        for (const k of ['name', 'image', 'color_name', 'size']) {
+          if (!row[k] && item[k]) row[k] = item[k];
+        }
+      }
+    }
+    const active = rows.get(pageSku(states));
+    if (active) addPrices(active, pickByPrefix(states, 'webPrice'));
+    return Array.from(rows.values()).slice(0, 200);
+  }
+
+  function pageSku(states) {
+    return String(pickByPrefix(states, 'webGallery')?.sku ||
+      pickByPrefix(states, 'webDetailSKU')?.copyText || '').trim();
+  }
+
+  // 仅在详情增强时补查缺价子商品。串行、限量，限流或超时即停止，不借用跳转后的其他商品价格。
+  async function fillPrices(rows) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const pending = rows.filter(v => /^\d+$/.test(v.sku) && (!v.price || !v.old_price));
+      pending.sort((a,b) => Number(!!a.price) - Number(!!b.price));
+      for (const row of pending.slice(0, 8)) {
+        const url = '/api/composer-api.bx/page/json/v2?url=' + encodeURIComponent('/product/' + row.sku + '/');
+        const states = await fetchPage(url, controller.signal);
+        if (!states) break;
+        if (pageSku(states) === row.sku) addPrices(row, pickByPrefix(states, 'webPrice'));
+      }
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   function fromVariantWidget(st) {
@@ -629,15 +689,17 @@
     if (!Array.isArray(list)) return out;
     for (var i = 0; i < list.length && out.length < 200; i++) {
       var it = list[i] || {};
-      var sku = String(it.sku || it.id || it.productId || '').trim();
+      var sku = String(it.sku || it.data?.sku || it.id || it.productId || '').trim();
       if (!sku) continue;
       out.push({
         sku: sku,
         // articul 供草稿「变体 SKU」映射 offer_id 使用（save_draft_skus 认 offer_id/articul）
         articul: sku,
         name: deepText(it.name || it.title || it.label),
-        image: typeof it.image === 'string' ? it.image : deepText(it.image || it.coverImage)
+        image: typeof it.image === 'string' ? it.image : deepText(it.image || it.coverImage || it.data?.coverImage)
       });
+      addPrices(out[out.length - 1], it.data);
+      addPrices(out[out.length - 1], it);
     }
     return out;
   }
@@ -649,10 +711,10 @@
     for (var a = 0; a < aspects.length && out.length < 200; a++) {
       var asp = aspects[a] || {};
       var label = deepText(asp.aspectName) || String(asp.aspectKey || '');
-      var items = Array.isArray(asp.variants) ? asp.variants : [];
+      var items = Array.isArray(asp.variants) ? asp.variants : (asp.items || []);
       for (var i = 0; i < items.length && out.length < 200; i++) {
         var v = items[i] || {};
-        var sku = String(v.sku || '').trim();
+        var sku = String(v.sku || v.data?.sku || '').trim();
         if (!sku) continue;
         var value = deepText(v.data && v.data.searchableText) || deepText(v.data && v.data.textRs);
         var img = (v.data && (v.data.coverImage || v.data.image)) || '';
@@ -667,6 +729,8 @@
           color_name: parsed.color_name,
           size: parsed.size
         });
+        addPrices(out[out.length - 1], v.data);
+        addPrices(out[out.length - 1], v);
       }
     }
     return out;
@@ -898,6 +962,15 @@
       return { ok: false, reason: 'no-widget-state', diag: { errors: errors } };
     }
     var out = normalize(states, source);
+    if (specsOnly) {
+      const current = {};
+      addPrices(current, pickByPrefix(states, 'webPrice'));
+      out.listingPrice = current.price || null;
+      if (!out.sku) out.sku = pageSku(states);
+    }
+    if (!window.__OZON_PDP_STRUCT_OFFLINE__ && !specsOnly && out.variants.length) {
+      try { await fillPrices(out.variants); } catch (_) { errors.push('变体价格补采失败'); }
+    }
     out.diag.errors = errors;
     return out;
   }

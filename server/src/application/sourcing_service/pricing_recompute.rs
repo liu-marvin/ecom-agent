@@ -62,7 +62,8 @@ pub(crate) struct RecomputePricing {
     decision: String,
     warnings: Vec<String>,
     breakeven_price: f64,
-    competitor_profit: f64,
+    pub(super) competitor_profit: f64,
+    pub(super) costs: profit::PricingInput,
     hypothetical_price_cny: f64,
     hypothetical_profit_cny: f64,
     hypothetical_margin: f64,
@@ -181,6 +182,17 @@ impl SourcingService {
             return Err("无效的商品 ID".to_string());
         }
 
+        offer_stats::product_quote(product).ok_or("主价或跟卖价缺失，请重新补采")?;
+        let mut current = product.clone();
+        let offers = offer_stats::parse_offers(product.get("follow_offers_json"));
+        let lowest = offer_stats::lowest_quote(&offers, product["follow_lowest_price"].as_f64().unwrap_or_default())
+            .ok_or("缺少最低跟卖价，无法重算")?;
+        current["price_basis"] = json!("follow_lowest");
+        current["follow_lowest_price"] = json!(lowest);
+        let product = &current;
+        let mut bound = source.clone();
+        super::unit_quote::for_product(product, &mut bound)?;
+        let source = &bound;
         // 1-3. 生效尺寸/重量（商品 Ozon 值优先，缺值回退货源值）→ 面板补充 → 类目佣金率
         let mut eff = Self::resolve_effective_attributes(product, source);
         let panel = Self::resolve_panel_fields(product);
@@ -215,10 +227,15 @@ impl SourcingService {
             task_method
         };
         let mut logs = Vec::new();
-        let value_rub = product["collection_price"].as_f64().unwrap_or(0.0);
+        let value_rub = lowest;
+        // 单件发货不能只按裸机净重：已核对的供货包装更重时按较重值计费，不改商品净重。
+        let billable_weight = eff.weight.max(source.weight_kg);
         let intl = Self::compute_intl_logistics(
-            provider, method, eff.weight, eff.length, eff.width, eff.height, value_rub, &mut logs,
+            provider, method, billable_weight, eff.length, eff.width, eff.height, value_rub, &mut logs,
         );
+        if intl<=0.0 || ccr<=0.0 || billable_weight<=0.0 {
+            return Err("跟卖核价缺少可用的国际运费、佣金或重量".to_string());
+        }
         let tail = 0.0; // OGL 已含尾程
 
         // 6-7. 利润计算 + 状态判定（纯计算）。
@@ -228,26 +245,18 @@ impl SourcingService {
         let _ = adapter_factory::build_exchange().ensure_rate().await;
         // 汇率解析一次后传入纯计算，与判定链 / 入库链同口径。
         let rate = adapter_factory::build_exchange().current_rate();
+        if !Self::rate_valid(rate) {return Err("跟卖核价缺少汇率".to_string());}
         let pricing = Self::compute_recompute_pricing(
             source, product, task, &eff, ccr, adr, intl, tail, rate,
         );
 
-        // 8. 终裁③：重算后复核 min_profit_margin，低于门槛 = 打标 + 告警 +
-        // 保留覆盖前 DB 现值，不覆盖、不删除已入库行；破门槛行数由修正后的取值链归零，
-        // 不靠删数据，也不直接改现存 34 行。判定侧快照由 [decision_snapshot] 在
-        // process.rs 回填前输出，本处只打 [recompute_guard]，两行用 pid 关联。
+        // 重算低于门槛仍写回真实利润，保留原记录并告警。
         let min_pm = f(task, "min_profit_margin");
         let decision_profit_margin = product["profit_margin"].as_f64().unwrap_or(0.0);
         let mut guard =
             Self::guard_recomputed_margin(decision_profit_margin, pricing.margin, min_pm);
-        // T4-2：人工捞回商品必须暴露真实低利润事实，禁止旧护栏用覆盖前值掩盖。
-        let is_manual_override = product["is_manual_override"].as_i64().unwrap_or(0) == 1
-            || product["is_manual_override"].as_bool().unwrap_or(false);
-        let manual_warning = is_manual_override && pricing.margin < min_pm;
-        if is_manual_override {
-            guard.apply = true;
-            guard.margin = pricing.margin;
-        }
+        // 必须显示真实亏损，不能沿用之前的高利润值。
+        guard.margin = pricing.margin;
         let n = |k: &str| product[k].as_f64().unwrap_or(0.0);
         let dom_decision = f(task, "domestic_logistics");
         let dom_recompute = if source.freight_price > 0.0 {
@@ -265,17 +274,17 @@ impl SourcingService {
             log::info!("[recompute_guard] {} action=apply_recomputed", head);
         } else {
             log::warn!(
-                "[recompute_guard] {} action=keep_decision flag=margin_below_threshold 打标告警：保留覆盖前落库值，不覆盖、不删行",
+                "[recompute_guard] {} action=apply_actual flag=margin_below_threshold 按实际利润写回",
                 head
             );
         }
 
         // 9. 落库：NULL 表示缺失，避免把 0 写入真实取得的字段。
-        // profit_margin 取护栏结果：不达标时即覆盖前 DB 现值，不覆盖。
+        // 盈亏必须按实际最低跟卖价展示，不保留旧利润率。
         // OGL 已含尾程，tail_logistics 写 0
         let mut warnings = pricing.warnings.clone();
-        if manual_warning {
-            warnings.push("人工捞回商品：重算利润率低于门槛，已按真实值写回".to_string());
+        if !guard.apply {
+            warnings.push("最低跟卖价利润率低于门槛，已按真实值写回".to_string());
         }
         let patch = Product {
             source_price: pricing.source_price,
@@ -367,7 +376,7 @@ impl SourcingService {
         let mut supp_width = 0.0;
         let mut supp_height = 0.0;
         // Ozon 佣金按卢布售价分三档，面板给的 12%/14%/16% 必须按采集价选档。
-        let price_rub = product["collection_price"].as_f64().unwrap_or(0.0);
+        let price_rub = offer_stats::product_quote(product).or_else(||product["collection_price"].as_f64()).unwrap_or_default();
         let panel_json_str = product["maozi_panel_json"].as_str().unwrap_or("{}").trim();
         if !panel_json_str.is_empty() && panel_json_str != "{}" {
             if let Ok(panel_json) = electron_driver::safe_parse_json(panel_json_str) {
@@ -425,7 +434,7 @@ impl SourcingService {
             it.sku = product["sku"].as_i64().unwrap_or(0);
             it.category_name = product["category_name"].as_str().unwrap_or("").to_string();
             // 佣金按售价分三档，必须带上卢布口径的采集价，否则恒选最低档。
-            it.price = product["collection_price"].as_f64().unwrap_or(0.0);
+            it.price = offer_stats::product_quote(product).unwrap_or_default();
             Self::resolve_commission_rate(&it)
         }) {
             Some(r) => r,
@@ -456,7 +465,7 @@ impl SourcingService {
     /// 不含任何落库副作用，便于单测。
     /// 定价口径与入库一致：售价取采集价与跟卖最低价的平均天花板，门槛只作准入线；
     /// 缺市场基准时回退按门槛利润率反推成本定价。
-    fn compute_recompute_pricing(
+    pub(super) fn compute_recompute_pricing(
         source: &SourceProduct,
         product: &Value,
         task: &Value,
@@ -516,7 +525,7 @@ impl SourcingService {
         };
         // 竞品利润的参照售价与「核价方式」无关：跟卖最低价优先，否则采集价（与入库同口径）。
         let competitor_ref_rmb =
-            profit::competitor_reference_rmb(collection_price, follow_lowest, rate);
+            if basis_key == "follow_lowest" { basis_rmb } else { profit::competitor_reference_rmb(collection_price, follow_lowest, rate) };
 
         let source_price = if source.price > 0.0 {
             source.price
@@ -615,6 +624,7 @@ impl SourcingService {
                 0.0
             },
             competitor_profit,
+            costs: input,
             hypothetical_price_cny: hyp_price_cny,
             hypothetical_profit_cny: hyp_profit_cny,
             hypothetical_margin: hyp_margin,

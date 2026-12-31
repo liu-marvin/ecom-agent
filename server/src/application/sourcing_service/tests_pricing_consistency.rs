@@ -40,6 +40,7 @@ fn fixture() -> (RawOzonItem, SourceProduct, Value) {
     let it = RawOzonItem {
         sku: 5656059296,
         price: BASIS_RUB,
+        follow_lowest: BASIS_RUB,
         weight_kg: 0.5,
         length_cm: 10.0,
         width_cm: 10.0,

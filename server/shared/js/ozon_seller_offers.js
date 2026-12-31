@@ -1,3 +1,4 @@
+// APT_SELLER_ASYNC
 // Ozon「其他卖家的优惠」弹层探针：在**已打开的商品详情页**内 fetch 弹层 composer
 // widgetStates，取全部跟卖报价并按发货时效分类，供 P25 分位核价使用。
 //
@@ -233,12 +234,14 @@
   async function loadStates(url, doFetch) {
     var resp = await doFetch(url, {
       credentials: 'include',
+      signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(11000) : undefined,
       headers: { accept: 'application/json', 'x-o3-app-name': 'dweb_client' },
     });
     if (!resp || resp.ok === false) return { error: 'http-' + (resp && resp.status) };
     var json = await resp.json();
     if (!json) return { error: 'empty-body' };
-    return { states: json.widgetStates || json.states || null };
+    return { states: json.widgetStates || json.states || null,
+      listInLayout: /webSellerList/i.test(JSON.stringify(json.layout || [])) };
   }
 
   async function main() {
@@ -254,12 +257,17 @@
     ];
     var diag = { sku: sku, attempts: [] };
     var sellers = [];
+    var emptyShells = 0;
+    var verifiedShells = 0;
+    var byDate = inner.replace('&sort=price', '&sort=date');
 
     for (var e = 0; e < endpoints.length; e++) {
+      var started = Date.now();
       try {
         var r = await loadStates(endpoints[e], doFetch);
         if (r.error) {
           diag.attempts.push({ ep: e, error: r.error });
+          if (/http-(401|403|429)/.test(r.error)) return { ok:false, reason:r.error, diag:diag };
           continue;
         }
         var states = r.states || {};
@@ -274,15 +282,45 @@
           found += nodes.length;
           for (var n = 0; n < nodes.length; n++) sellers.push(nodes[n]);
         }
-        diag.attempts.push({ ep: e, widgetNodes: found });
+        var sortKey = Object.keys(states).find(function(k){return /^webSellersSortSwitcher-/i.test(k);});
+        var tabs = sortKey && (parseLoose(states[sortKey]) || {}).tabs;
+        var expected = e === 2 ? byDate : inner;
+        var verified = Array.isArray(tabs) && tabs.some(function(t) {
+          return t && t.isActive === true && t.deeplink === expected;
+        });
+        if (Array.isArray(tabs) && tabs.some(function(t){return t && t.isActive && /product_id=/.test(t.deeplink);}) && !verified) {
+          return {ok:false, reason:'unexpected-offer-target', diag:diag};
+        }
+        diag.attempts.push({ep:e, widgetNodes:found, verified:verified, list:r.listInLayout});
         if (sellers.length) break;
+        // 排序控件不等于列表。两个端点都只返回空壳时，交给该 SKU 详情页再交叉核实。
+        if (sortKey && !r.listInLayout && !Object.keys(states).some(function(k){return /webSellerList/i.test(k);})) {
+          emptyShells++;
+          if (verified) verifiedShells++;
+          // 仅使用平台实际展示的另一排序链接；不把缺组件或失败当作无卖家。
+          if (e === 1 && verifiedShells === 2 && tabs.some(function(t){return t && t.deeplink === byDate;})) {
+            endpoints.push('/api/composer-api.bx/page/json/v2?url=' + encodeURIComponent(byDate));
+          }
+        }
       } catch (err) {
-        diag.attempts.push({ ep: e, error: String((err && err.message) || err) });
+        var kind = err && err.name;
+        diag.attempts.push({ep:e, error:kind === 'TimeoutError' || kind === 'AbortError' ? 'timeout' :
+          kind === 'SyntaxError' ? 'invalid-json' : 'network-or-parse'});
+      } finally {
+        var last = diag.attempts[diag.attempts.length-1];
+        if (last && last.ep === e) last.ms = Date.now()-started;
       }
     }
 
     if (!sellers.length) {
-      return { ok: false, reason: 'no-seller-widget', diag: diag };
+      if (verifiedShells === 3) return {ok:false, reason:'verified-empty-sorts', diag:diag};
+      if (diag.attempts.some(function(a){return a.error;})) {
+        return {ok:false, reason:diag.attempts.some(function(a){return a.error==='timeout';}) ? 'fetch-timeout' : 'fetch-error', diag:diag};
+      }
+      if (emptyShells === endpoints.length) {
+        return { ok:false, reason:'empty-offer-shells', diag:diag };
+      }
+      return { ok: false, reason: diag.attempts.every(function(a){return !!a.error;}) ? 'fetch-error' : 'no-seller-widget', diag: diag };
     }
 
     var out = [];
@@ -292,6 +330,7 @@
       var s = sellers[i];
       var p = priceOf(s);
       if (!p) continue;
+      if (currency && p.currency && currency !== p.currency) return {ok:false, reason:'mixed-currency', diag:diag};
       if (!currency && p.currency) currency = p.currency;
       var name = String(s.name || s.sellerName || s.title || '').slice(0, 80);
       var scope = scopeOf(s);
@@ -317,7 +356,7 @@
       offers: out,
       rawSample: sampleSummary(sellers),
     };
-    if (DEBUG) result.diag = diag;
+    result.diag = diag;
     return result;
   }
 

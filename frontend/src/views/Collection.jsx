@@ -15,7 +15,7 @@ const PRICE_BASIS_LABEL = {
   // T2-3: deal_price 置顶为「真实成交价 · 推荐」
   deal_price: '真实成交价 · 推荐',
   collection_price: '按采集价',
-  follow_lowest: '按跟卖价',
+  follow_lowest: '主价与跟卖价取低',
   lowest: '跟卖·最低',
   p25: '跟卖·P25',
   p50: '跟卖·P50',
@@ -1222,9 +1222,9 @@ export default function Collection({ onEdit, onOpenDrafts }) {
                 })()}
               </td>
               {/* 我的定价 */}
-              <td className="num strong">{moneyBoth2(p.my_price, exchangeRate,p.profit_margin)}</td>
+              <td className="num strong">{p.pricing_pending ? '待核价' : moneyBoth2(p.my_price, exchangeRate,p.profit_margin)}</td>
               {/* 预期利润 */}
-              <td className="num">{pct(p.profit_margin)}</td>
+              <td className="num">{p.pricing_pending ? '—' : pct(p.profit_margin)}</td>
               {/* 采集价：列表卡片挂牌价；详情页绿价/黑价（若已深采）放在 title 里，便于解释口径差异 */}
               <td
                 className="num"
@@ -1257,7 +1257,7 @@ export default function Collection({ onEdit, onOpenDrafts }) {
                   ? `${Number(p.length_cm).toFixed(0)}×${Number(p.width_cm).toFixed(0)}×${Number(p.height_cm).toFixed(0)}`
                   : '—'}
               </td>
-              <td className="num">{moneyCny(p.source_price)}</td>
+              <td className="num">{p.pricing_decision === 'pending_follow' ? '待核实' : moneyCny(p.source_price)}</td>
               <td className="num" title={p.source_freight_price == null ? '未采到货源运费' : p.source_freight_price === 0 ? '包邮（利润计算仍按任务默认国内物流费计入）' : '货源运费，计入成本中的国内物流'}>
                 {sourceFreight(p.source_freight_price)}
               </td>
@@ -1285,7 +1285,7 @@ export default function Collection({ onEdit, onOpenDrafts }) {
                   </optgroup>
                   <optgroup label="传统口径">
                     <option value="collection_price">按采集价</option>
-                    <option value="follow_lowest">按跟卖价</option>
+                    <option value="follow_lowest">主价与跟卖价取低</option>
                   </optgroup>
                 </select>
               </td>
@@ -1376,7 +1376,7 @@ export default function Collection({ onEdit, onOpenDrafts }) {
                 </optgroup>
                 <optgroup label="传统口径">
                   <option value="collection_price">按采集价</option>
-                  <option value="follow_lowest">按跟卖价</option>
+                  <option value="follow_lowest">主价与跟卖价取低</option>
                 </optgroup>
               </select>
             </div>
@@ -1749,7 +1749,7 @@ export default function Collection({ onEdit, onOpenDrafts }) {
                   </optgroup>
                   <optgroup label="传统口径">
                     <option value="collection_price">按采集价（Ozon 主售价）</option>
-                    <option value="follow_lowest">按跟卖最低价</option>
+                    <option value="follow_lowest">主价与跟卖价取低</option>
                   </optgroup>
                 </select>
               </label>

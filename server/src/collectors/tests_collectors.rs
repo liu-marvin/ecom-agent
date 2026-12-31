@@ -1008,3 +1008,14 @@ fn test_parse_maozi_panel_page_ignores_follow_offers_only_shell() {
     assert_eq!(valid.monthly_sales, 42);
     assert_eq!(valid.follow_offers.len(), 1);
 }
+
+#[test]
+fn missing_sales_is_not_zero_sales_with_real_offers() {
+    let panel = serde_json::json!({"250831398":{"类目":"暂无数据","月销量":"暂无数据","跟卖数量":"2","跟卖最低价":"₽442","重量":"20g"}});
+    let map = super::parse_maozi_panel_page(&panel);
+    let row = &map[&250831398];
+    assert!(row.sales_missing && row.category.is_empty());
+    assert_eq!(row.seller_count, 2);
+    assert_eq!(row.follow_lowest_rub, 442.0);
+    assert_eq!(row.weight_g, 20.0);
+}

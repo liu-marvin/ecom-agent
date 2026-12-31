@@ -99,6 +99,14 @@ impl SourcingService {
                 task, it, source, eff_weight, eff_l, eff_w, eff_h, intl, 0.0, ccr, adr, rate,
             ),
         };
+        if let Some(sp) = source {
+            let mut verified = sp.clone();
+            super::unit_quote::bind(&super::unit_quote::item_target(it), &it.brand, &mut verified)?;
+            if verified.price != sp.price || crate::application::profit_calc::lowest(it).is_none()
+                || !pricing.margin.is_finite() || pricing.margin < crate::application::f(task, "min_profit_margin").max(0.0) || pricing.my_price <= 0.0 {
+                return Err("单件报价不一致、最低跟卖价缺失或利润不足，禁止入库".into());
+            }
+        }
         let raw = Self::build_product_raw(
             task,
             it,

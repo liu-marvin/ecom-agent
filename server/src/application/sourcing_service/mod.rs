@@ -16,6 +16,10 @@
 
 pub struct SourcingService;
 
+pub(crate) mod unit_quote;
+pub(crate) mod variant_quote;
+pub(crate) mod variant_recall;
+pub(crate) mod quote_audit;
 pub mod attempts;
 pub mod collector;
 pub mod evaluate;

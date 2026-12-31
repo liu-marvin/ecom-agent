@@ -10,6 +10,8 @@ import CategoryTreeSelector from '../components/CategoryTreeSelector.jsx';
 // 富描述解析（原生富块 / 纯图兜底）统一放在无 JSX 的纯函数模块，便于复用与单测。
 import { auditRichContentText, collectedRichImages, deriveRichContent } from '../utils/richContent.js';
 import { buildAdoptedValues, mergeAdoptedAttributes } from '../utils/libMapAdopt.js';
+import { VariantQuoteCells } from '../components/selection/VariantQuoteCells';
+import { RestoreVariantPrices } from '../components/selection/RestoreVariantPrices';
 import './ProductEditor.css';
 
 /** 价格标签/展示随币种联动（中国主体店铺为 CNY=¥，不再写死 ₽）。 */
@@ -68,30 +70,6 @@ function safeNumber(v) {
   if (v === '' || v === null || v === undefined) return '';
   const n = Number(v);
   return Number.isFinite(n) ? n : '';
-}
-
-/**
- * 单 SKU 实时利润/毛利率：与后端 profit_at_price 同口径（退货准备金/汇损按售价比例流失，
- * 包材费计入固定成本）。缺费率/无售价时返回 null 表示「无法测算」，不写死假数据。
- */
-function computeVariantProfit(variant, product) {
-  const price = Number(variant.price);
-  if (!Number.isFinite(price) || price <= 0) return null;
-  const num = (x) => (Number.isFinite(Number(x)) ? Number(x) : 0);
-  const costFixed =
-    num(variant.purchase_price) +
-    num(product.intl_logistics) +
-    num(product.tail_logistics) +
-    num(product.packaging_fee);
-  const rate =
-    num(product.category_commission_rate) +
-    num(product.ad_fee_rate) +
-    num(product.withdrawal_fee_rate) +
-    num(product.return_reserve_rate) +
-    num(product.fx_buffer_rate);
-  const profit = price - costFixed - price * rate;
-  const margin = price > 0 ? profit / price : 0;
-  return { profit, margin };
 }
 
 /**
@@ -251,20 +229,12 @@ function buildInitialDraft(product, enrichmentJob = null, selectedSource = null)
     weight_g,
   };
 
-  // 变体：采集侧给的是 sku/名称/图/货号（+ 颜色/尺寸）。价格、采购价这些商业字段
-  // Ozon 竞品页不下发，先把商品级售价/划线价作为默认值填进去，避免整列空白，
-  // 再用表格里的「同步首个」按钮统一调价。
-  // 变体来源优先级：variants（旧路径，snake_case）> ozon_variants（深度采集写入，camelCase）> skus（兜底）。
-  // 深度采集把每个 SKU 的真实三价/尺寸/重量写入 ozon_variants，必须优先读取，否则编辑器看不到。
+  // 优先读取后端按 SKU 对齐的价格和规格，缺价时不复制主商品。
   const rawVariants = safeJsonArray(product.variants).length
     ? safeJsonArray(product.variants)
     : safeJsonArray(product.ozon_variants).length
       ? safeJsonArray(product.ozon_variants)
       : safeJsonArray(product.skus);
-  const defaultVariantPrice = product.price_rub ?? product.my_price ?? product.price ?? '';
-  const defaultVariantOldPrice = product.collection_price ?? product.old_price ?? '';
-  // 采购价来自货源（1688）侧，商品级已采到时给 SKU 默认值，避免整列空白。
-  const defaultVariantCost = product.source_price ?? '';
   // 变体尺寸默认加载采集到的商品级尺寸（长×宽×高 mm）：
   // Ozon 竞品页通常只给商品级尺寸、不下发每个 SKU 的独立尺寸，故用其作为各变体默认值，
   // 用户可在表格里逐行改写。collected_products 的尺寸列是 length_cm/width_cm/height_cm（厘米），×10 转 mm。
@@ -285,11 +255,9 @@ function buildInitialDraft(product, enrichmentJob = null, selectedSource = null)
       ...v,
       sku_name: v.sku_name || v.name || '',
       offer_id: v.offer_id || v.articul || '',
-      purchase_price: v.purchase_price ?? defaultVariantCost,
-      // 售价/划线价：变体自有值（深度采集已补全各 SKU 各自黑标/卡价/划线价）优先，
-      // 缺省再回落到商品级值，避免整列被迫填成同一个数。
-      price: v.price ?? v.blackPrice ?? defaultVariantPrice,
-      old_price: v.old_price ?? v.originalPrice ?? defaultVariantOldPrice,
+      purchase_price: v.purchase_price ?? '',
+      price: safeNumber(v.competitive_price_rub) || '',
+      old_price: safeNumber(v.old_price) || '',
       // 重量：各 SKU 各自采集值，未采到留空（前端呈现为空白，供人工补填）。
       weight_g: v.weight_g ?? v.weightG ?? '',
       // 尺寸：变体自有值 > 探针平铺值 > 采集的商品级值
@@ -1381,9 +1349,12 @@ export default function ProductEditor({ productId, draftId = null, shopId: propS
 
   // 按目标净利率反推建议售价（纯计算，含进口 VAT 18.03%，仅供参考）
   const handleSuggestPrice = async () => {
-    const v = Array.isArray(draft?.variants) && draft.variants.length ? draft.variants[0] : null;
+    if (draft?.variants?.length) {
+      toast('多规格商品请查看变体设置中的逐 SKU 跟卖核价，不能套用首行成本');
+      return;
+    }
     const cost =
-      Number(v?.purchase_price ?? product?.source_price ?? 0) +
+      Number(product?.source_price ?? 0) +
       Number(product?.packaging_fee ?? 0);
     setSuggestBusy(true);
     setSuggestResult(null);
@@ -1539,10 +1510,8 @@ export default function ProductEditor({ productId, draftId = null, shopId: propS
       const variants = Array.isArray(prev.variants) ? [...prev.variants] : [];
       if (!variants.length) return prev;
       const first = variants[0] || {};
-      const base = field === 'price'
-        ? (first.price ?? prev.price ?? '')
-        : (first.old_price ?? prev.old_price ?? '');
-      if (base === '' || base === null || base === undefined) {
+      const base = first[field];
+      if (!(Number(base) > 0)) {
         toast('第一个 SKU 还没填这个价格');
         return prev;
       }
@@ -4463,7 +4432,7 @@ export default function ProductEditor({ productId, draftId = null, shopId: propS
             title="变体设置"
             id="variants"
             icon={<Icon name="layers" size={18} />}
-            desc="多 SKU / 颜色 / 规格变体，采集源提供多规格时自动填充，亦可手动添加"
+            desc="售价取主商品常规价与最低跟卖价中的较低价（₽）；采购价与利润为人民币，缺报价或单件货源时不估算"
             extra={<span className="pe-count">{variants.length}</span>}
             collapsed={Boolean(collapsedSections.variants)}
             onToggle={() => toggleSection('variants')}
@@ -4477,6 +4446,14 @@ export default function ProductEditor({ productId, draftId = null, shopId: propS
               </>
             ) : (
               <>
+                {draft?.id && (
+                  <RestoreVariantPrices
+                    currency={draft.currency_code}
+                    collected={safeJsonArray(product?.variants)}
+                    variants={variants}
+                    apply={(rows) => updateDraft('variants', rows)}
+                  />
+                )}
                 <div className="pe-table-wrap">
                   <table className="pe-table">
                     <thead>
@@ -4551,13 +4528,15 @@ export default function ProductEditor({ productId, draftId = null, shopId: propS
                             </button>
                           </span>
                         </th>
-                        <th>预计利润（¥ / 毛利率）</th>
+                        <th>核算售价（₽）</th>
+                        <th>跟卖利润（¥ / 毛利率）</th>
                         <th>操作</th>
                       </tr>
                     </thead>
                     <tbody>
                       {variants.map((v, idx) => {
-                        const variantProfit = computeVariantProfit(v, product);
+                        const quote = safeJsonArray(product?.variants).find((r) =>
+                          String(r.sku || r.offer_id) === String(v.sku || v.offer_id));
                         return (
                           <tr key={idx}>
                             <td>{idx + 1}</td>
@@ -4636,7 +4615,8 @@ export default function ProductEditor({ productId, draftId = null, shopId: propS
                               <input
                                 type="number"
                                 step="0.01"
-                                value={v.price ?? ''}
+                                value={Number(v.price) > 0 ? v.price : ''}
+                                placeholder="未采到"
                                 onChange={(e) => updateVariant(idx, 'price', safeNumber(e.target.value))}
                               />
                             </td>
@@ -4644,7 +4624,8 @@ export default function ProductEditor({ productId, draftId = null, shopId: propS
                               <input
                                 type="number"
                                 step="0.01"
-                                value={v.old_price ?? ''}
+                                value={Number(v.old_price) > 0 ? v.old_price : ''}
+                                placeholder="无划线价"
                                 onChange={(e) => updateVariant(idx, 'old_price', safeNumber(e.target.value))}
                               />
                             </td>
@@ -4690,11 +4671,7 @@ export default function ProductEditor({ productId, draftId = null, shopId: propS
                                 title="重量 (g)"
                               />
                             </td>
-                            <td className="num">
-                              {variantProfit
-                                ? `¥${variantProfit.profit.toFixed(2)} / ${(variantProfit.margin * 100).toFixed(0)}%`
-                                : '—'}
-                            </td>
+                            <VariantQuoteCells quote={quote} row={v} currency={draft?.currency_code} />
                             <td>
                               <button type="button" className="btn xs danger" onClick={() => removeVariant(idx)}>
                                 删除

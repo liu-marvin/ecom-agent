@@ -123,3 +123,10 @@ fn test_prescreen_card_rejects_only_comparable_evidence() {
         "卡片字段缺失一律放行，不把未知当不匹配"
     );
 }
+
+#[test]
+fn search_verification_is_not_an_empty_result() {
+    assert!(needs_verification("验证码拦截", ""));
+    assert!(needs_verification("", "https://s.1688.com/selloffer/offer_search.htm/_____tmd_____/verify"));
+    assert!(!needs_verification("批发_供应_阿里巴巴", "https://s.1688.com/selloffer/offer_search.htm"));
+}

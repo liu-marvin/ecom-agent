@@ -530,7 +530,7 @@ export const api = {
   // 按需深度采集：打开商品详情页补齐列表页拿不到的字段（价格体系/卖家/库存/变体等）。
   // 单商品约需数秒（含页面加载），多商品串行执行，故使用长超时。
   deepCollect: (productIds) =>
-    req('POST', '/products/deep-collect', { product_ids: productIds }, { timeout: SLOW_TIMEOUT_MS }),
+    req('POST', '/products/deep-collect', { product_ids: productIds }, { timeout: Math.max(1, productIds.length) * 600000 }),
 
   listShops: () => req('GET', '/shops'),
   createShop: (s) => req('POST', '/shops', s),

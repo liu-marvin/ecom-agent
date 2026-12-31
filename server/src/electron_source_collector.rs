@@ -146,12 +146,18 @@ pub struct ElectronSourceCollector {
     window_dead: std::sync::atomic::AtomicBool,
 }
 
+fn needs_verification(title: &str, url: &str) -> bool {
+    title.contains("验证码拦截") || title.contains("滑块验证") || url.contains("/_____tmd")
+}
+
 /// 图搜结果页的探测结局。
 enum ProbeOutcome {
     /// 已解析到结果卡片（或页面明确「无结果」），可继续筛选取数。
     Ready(crate::source_collector::ImageSearchProbe),
     /// 页面停在 1688 登录页。
     Login,
+    /// 人工验证未完成，不能记为无结果。
+    Verification,
     /// 探测期间收到用户取消。
     Cancelled,
     /// 10s 内始终没解析出结果卡片。
@@ -325,6 +331,7 @@ impl ElectronSourceCollector {
     ///
     /// 命中结果卡片、明确无结果、或页面内容连续两轮稳定即返回；期间检出登录态则立即返回 `Login`。
     async fn wait_result_probe(&self, cancel: &Arc<AtomicBool>) -> ProbeOutcome {
+        let mut handed_off = false;
         let mut prev_count: Option<u64> = None;
         let mut prev_body_len: Option<usize> = None;
         let mut stable_ticks = 0usize;
@@ -353,6 +360,15 @@ impl ElectronSourceCollector {
             match parse_res {
                 Ok(v) => {
                     let p = parse_image_search_probe(&v);
+                    if needs_verification(&p.title, &p.url) {
+                        log::warn!("[1688] 搜索需人工验证，暂停后续请求");
+                        if handed_off || self.driver.hand_off("请在 1688 完成搜索验证").await.is_err()
+                            || self.driver.wait_for_control(0).await.is_err() {
+                            return ProbeOutcome::Verification;
+                        }
+                        handed_off = true;
+                        continue;
+                    }
                     // let few: Vec<String> =
                     //     p.first_few_hrefs.iter().map(|s| truncate(s, 80)).collect();
                     // O6/O11：判据是 grep -cF 'sampleClasses'（不带级别前缀），
@@ -602,6 +618,11 @@ impl ElectronSourceCollector {
                     let gate_started = std::time::Instant::now();
                     // O5：空壳货源（无价格/重量尺寸/SKU）与闸门拒绝走同一条早停名额，
                     // 不再进入定价/入库链路；闸门已拒绝时不做重复检查。
+                    if let Some(plan) = gate.and_then(|g|g.recall.as_ref()) {
+                        if empty_shell_reason(sp).is_none() {
+                            plan.record(href, sp);
+                        }
+                    }
                     let rejected = gate
                         .and_then(|g| g.reject_reason(sp))
                         .or_else(|| empty_shell_reason(sp));
@@ -771,6 +792,7 @@ impl ElectronSourceCollector {
         let outcome = self.wait_result_probe(&cancel).await;
         let outcome_tag = match &outcome {
             ProbeOutcome::Ready(_) => "ready",
+            ProbeOutcome::Verification => "verification",
             ProbeOutcome::Login => "login",
             ProbeOutcome::Cancelled => "cancelled",
             ProbeOutcome::Timeout => "timeout",
@@ -781,8 +803,9 @@ impl ElectronSourceCollector {
             probe_started,
             &format!("结果={}", outcome_tag),
         );
-        let probe = match outcome {
+        let mut probe = match outcome {
             ProbeOutcome::Cancelled => return vec![],
+            ProbeOutcome::Verification => return vec![SourceFindResult::PageError("1688 搜索需要人工验证".into())],
             ProbeOutcome::Login => return vec![SourceFindResult::Ali1688NotLoggedIn],
             ProbeOutcome::Timeout => {
                 log::warn!("[1688] 页面异常: 图搜结果页渲染超时，未解析到结果卡片");
@@ -793,6 +816,34 @@ impl ElectronSourceCollector {
             ProbeOutcome::Ready(p) => p,
         };
 
+        for (anchor, query) in gate.into_iter().flat_map(|g| g.queries()) {
+            if probe.guest {return vec![SourceFindResult::Ali1688NotLoggedIn];}
+            let plan = gate.and_then(|g|g.recall.as_ref());
+            if let Some(extra) = plan.and_then(|p|p.cached_query(&query)) {
+                log::info!("[1688] 本轮复用关键词 {} 的 {} 张卡片",query,extra.count);
+                crate::source_collector::merge_candidates(&mut probe,extra,&anchor);
+                continue;
+            }
+            let encoded:String=url::form_urlencoded::byte_serialize(query.as_bytes()).collect();
+            let url=format!("https://s.1688.com/selloffer/offer_search.htm?keywords={encoded}&charset=utf8");
+            if cancel.load(Ordering::Relaxed) {return vec![];}
+            if self.driver.source_navigate(&url).await.is_ok() {
+                match self.wait_result_probe(&cancel).await {
+                    ProbeOutcome::Verification => return vec![SourceFindResult::PageError("1688 词搜需要人工验证".into())],
+                    ProbeOutcome::Ready(extra) if !extra.guest => {
+                        if let Some(p) = plan { p.remember_query(&query,&extra); }
+                        log::info!("[1688] 图搜 {} 张，关键词 {} 返回 {} 张",probe.count,query,extra.count);
+                        crate::source_collector::merge_candidates(&mut probe,extra,&anchor);
+                    }
+                    ProbeOutcome::Ready(_)|ProbeOutcome::Login=>return vec![SourceFindResult::Ali1688NotLoggedIn],
+                    ProbeOutcome::Cancelled=>return vec![],
+                    ProbeOutcome::Timeout=>log::warn!("[1688] 词搜未就绪，保留已有图搜结果"),
+                }
+            }
+        }
+        if let Some(plan) = gate.and_then(|g|g.recall.as_ref()) {
+            plan.rank(&mut probe);
+        }
         if probe.count == 0 || probe.no_result || probe.first_few_hrefs.is_empty() {
             return vec![SourceFindResult::ImageSearchNoResult];
         }

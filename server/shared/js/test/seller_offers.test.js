@@ -26,8 +26,9 @@ async function run(fakeResponse, opts = {}) {
   const calls = [];
   w.__OZON_SELLER_FETCH__ = async (url, init) => {
     calls.push(url);
+    if (opts.timeoutAt === calls.length) throw Object.assign(new Error(), { name: 'TimeoutError' });
     if (fakeResponse === null) return { ok: false, status: 403 };
-    return { ok: true, status: 200, json: async () => fakeResponse };
+    return { ok: true, status: 200, json: async () => Array.isArray(fakeResponse) ? fakeResponse[calls.length-1] : fakeResponse };
   };
   if (opts.sku) w.__OZON_SELLER_SKU__ = opts.sku;
   const result = await w.eval(SRC);
@@ -107,11 +108,39 @@ async function main() {
     assert(result.reason === 'no-seller-widget', 'reason=no-seller-widget, got ' + result.reason);
   }
 
-  section('HTTP 失败 → 依次尝试两个端点后带 diag 失败');
+  section('只有排序控件时继续查第二个端点，两个空壳不等于零元');
+  {
+    const shell = { widgetStates: { 'webSellersSortSwitcher-123': {} } };
+    const retry = await run([shell, widget([seller('456 ₽','iconOrderPlane','A')])]);
+    assert(retry.calls.length === 2 && retry.result.offers[0].price === 456, '另一个端点有报价');
+    const empty = await run(shell);
+    assert(!empty.result.ok && empty.result.reason === 'empty-offer-shells', '标记空弹层');
+  }
+
+  section('两种排序必须同一 SKU 且都返回完整空壳，超时不能算无卖家');
+  {
+    const shell = (active, id = '3740778074') => ({ widgetStates: {
+      'webSellersSortSwitcher-123': JSON.stringify({ tabs: ['price','date'].map(sort => ({
+        deeplink: '/modal/otherOffersFromSellers?product_id=' + id + '&sort=' + sort, isActive: sort === active
+      })) })
+    } });
+    const rows = [shell('price'), shell('price'), shell('date')];
+    const empty = await run(rows);
+    assert(empty.result.reason === 'verified-empty-sorts' && empty.calls.length === 3, '双排序交叉核对');
+    assert(decodeURIComponent(empty.calls[2]).endsWith('sort=date'), '仅跟随页面提供的配送排序');
+    const timed = await run(rows, {timeoutAt:3});
+    assert(timed.result.reason === 'fetch-timeout', '超时与无报价区分');
+    const mismatch = await run([shell('price','9999999')]);
+    assert(mismatch.result.reason === 'unexpected-offer-target', '异 SKU 排序链接拒收');
+    const ok = await run([shell('price'), shell('price'), widget([seller('980 ₽','iconOrderPlane','B')])]);
+    assert(ok.result.ok && ok.result.offers[0].price === 980, '配送页发现的真实报价可补齐');
+  }
+
+  section('HTTP 403 → 停止查询并报告原因');
   {
     const { result, calls } = await run(null);
     assert(result.ok === false, 'ok=false');
-    assert(calls.length === 2, '尝试 composer-api + entrypoint-api 两个端点, got ' + calls.length);
+    assert(calls.length === 1 && result.reason === 'http-403', '权限不足不能继续请求其他端点');
   }
 
   section('有卖家但价格全解析不出 → empty-parse + rawSample');

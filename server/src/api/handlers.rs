@@ -569,6 +569,13 @@ pub async fn exchange_refresh() -> Json<Value> {
     Json(core::exchange::refresh_rate().await)
 }
 
+pub async fn product_preflight(
+    axum::Extension(ctx): axum::Extension<platform_spi::ExecutionContext>,
+    Path(id): Path<i64>,
+) -> Json<Value> {
+    Json(core::application::listing_service::ListingService::preflight(&ctx,id).await)
+}
+
 pub async fn product_list(Path(id): Path<i64>, Json(b): Json<Value>) -> Json<Value> {
     let shop_id = b.get("shop_id").and_then(|v| v.as_i64()).unwrap_or(0);
     Json(core::list_product(id, shop_id, &b).await)

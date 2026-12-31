@@ -222,6 +222,7 @@ fn test_source_text_includes_skus() {
         spec: "520W 3500转".to_string(),
         price: 60.0,
         moq: 1,
+        stock: Some(1),
         selected: false,
     });
     assert!(
@@ -437,6 +438,7 @@ mod ai_sku_pick_tests {
             spec: spec.to_string(),
             price,
             moq: 1,
+            stock: Some(1),
             selected: false,
         }
     }

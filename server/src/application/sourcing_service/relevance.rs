@@ -24,13 +24,19 @@ pub fn source_text(sp: &SourceProduct) -> String {
 }
 
 /// 从主采集链路的 Ozon 商品组装上下文。`rate` 为 1₽ = rate ¥，<=0 时价格按未知处理。
+pub(crate) fn stored_context(product: &serde_json::Value, rate: f64) -> RelevanceContext {
+    let mut ctx = RelevanceContext::from_product_row(product, rate);
+    ctx.title = super::unit_quote::stored_target(product, &ctx.title);
+    ctx
+}
+
 pub fn context_from_item(item: &collectors::RawOzonItem, rate: f64) -> RelevanceContext {
     let mut images = item.images.clone();
     if images.is_empty() && !item.image.is_empty() {
         images.push(item.image.clone());
     }
     RelevanceContext {
-        title: item.title.clone(),
+        title: super::unit_quote::item_target(item),
         category_name: item.category_name.clone(),
         brand: item.brand.clone(),
         price_cny: if rate > 0.0 { item.price * rate } else { 0.0 },
@@ -50,11 +56,43 @@ pub fn context_from_item(item: &collectors::RawOzonItem, rate: f64) -> Relevance
 pub struct SourceGate {
     ctx: RelevanceContext,
     cfg: RelevanceConfig,
+    variant: Option<String>,
+    pub(crate) recall: Option<super::variant_recall::Recall>,
 }
 
 impl SourceGate {
     pub fn new(ctx: RelevanceContext, cfg: RelevanceConfig) -> Self {
-        SourceGate { ctx, cfg }
+        SourceGate { ctx, cfg, variant: None, recall: None }
+    }
+
+    pub(super) fn for_variant(mut self,spec:&str)->Self {
+        self.variant=Some(spec.trim().to_string());
+        self
+    }
+
+    pub(crate) fn search_terms(&self)->Option<(String,String)> {
+        self.variant.as_ref()?;
+        let title = self.ctx.title.to_lowercase();
+        let model = title.split(|c:char| !c.is_ascii_alphanumeric()).find(|s| {
+            (2..=18).contains(&s.len()) && s.starts_with(|c:char|c.is_ascii_alphabetic())
+                && s.contains(|c:char|c.is_ascii_digit()) && !s.starts_with("ip")
+        });
+        let brand = self.ctx.brand.trim();
+        let anchor = model.or_else(|| {
+            (brand.len()>=2 && brand.len()<=35 && !matches!(brand.to_lowercase().as_str(),"no brand"|"none"|"other") &&
+                brand.chars().all(|c| c.is_ascii_alphanumeric() || c=='-')).then_some(brand)
+        })?;
+        let category=if title.contains("часы") || title.contains("watch") {"智能手表"}
+            else if title.contains("приставк") || title.contains("консол") {"掌机"} else {""};
+        Some((anchor.to_ascii_lowercase(),format!("{anchor} {category}").trim().to_string()))
+    }
+
+    pub(crate) fn queries(&self) -> Vec<(String,String)> {
+        let mut terms: Vec<_> = self.search_terms().into_iter().collect();
+        if let Some(plan) = &self.recall {
+            terms.extend(plan.terms.clone());
+        }
+        terms
     }
 
     /// 基础硬规则判定。返回 `Some(拒因文本)` 表示否决，`None` 表示放行。
@@ -62,10 +100,9 @@ impl SourceGate {
     /// O1：口径不可比的量级/锚点不再进 `reasons`，改由 `warnings` 留痕放行，
     /// 这里补一行日志让软降权在运行期可观测（不带 `[定价]`/`[pricing]` 前缀）。
     pub fn reject_reason(&self, sp: &SourceProduct) -> Option<String> {
-        if !self.cfg.enabled {
-            return None;
-        }
-        let out = evaluate_basic(&self.ctx, sp, &self.cfg);
+        let mut bound = sp.clone();
+        let check = super::unit_quote::bind(&self.ctx.title, &self.ctx.brand, &mut bound);
+        let out = evaluate_basic(&self.ctx, &bound, &self.cfg);
         if !out.warnings.is_empty() {
             let warnings = out
                 .warnings
@@ -83,6 +120,13 @@ impl SourceGate {
         if out.is_rejected() {
             Some(out.reason_text())
         } else {
+            if let Err(reason)=check { return Some(format!("单件采购：{reason}")); }
+            if let Some(spec)=&self.variant {
+                let selected=bound.skus.iter().find(|s|s.selected).map(|s|s.spec.as_str()).unwrap_or(&bound.spec);
+                if !selection_core::unit_quote::verified_variant(spec,selected) {
+                    return Some("未验证同规格，继续搜索".into())
+                }
+            }
             None
         }
     }
@@ -133,10 +177,7 @@ pub async fn filter_for_product_row(
     top_x: usize,
 ) -> Vec<SourceFindResult> {
     let cfg = crate::config::relevance_config();
-    if !cfg.enabled {
-        return super::find::take_top_sources(results, top_x);
-    }
-    let ctx = RelevanceContext::from_product_row(product, crate::exchange::current_rate());
+    let ctx = stored_context(product, crate::exchange::current_rate());
     let enable_ai = task
         .get("enable_ai")
         .map(|v| {
@@ -146,12 +187,13 @@ pub async fn filter_for_product_row(
                 .unwrap_or(false)
         })
         .unwrap_or(false);
-    let runtime = if enable_ai {
+    let runtime = if enable_ai && cfg.enabled {
         AiRuntime::load().await.map(Arc::new)
     } else {
         None
     };
     let mut logs = Vec::new();
+    let results = super::unit_quote::filter(results, &ctx, &mut logs);
     let kept = filter_sources(results, &ctx, &cfg, enable_ai, runtime, &mut logs).await;
     for line in &logs {
         log::info!("{}", line);
@@ -203,7 +245,11 @@ pub async fn filter_sources(
                 // AI 语义选主 SKU（AI 采集默认启用）：从全部 SKU 里识别商家故意设置的
                 // 低价引流款，用主商品规格价算利润。普通采集（enable_ai=false）不会进入
                 // 这个分支，保持原有规则选价逻辑。仅价格差异明显的货源才调 AI，省成本。
-                if cfg.ai_signals.sku_select && relevance_ai::should_ai_pick_sku(&sp) {
+                // 已绑定的单件报价不可由模型切换为别的规格。
+                if !sp.skus.iter().any(|s| s.selected)
+                    && cfg.ai_signals.sku_select
+                    && relevance_ai::should_ai_pick_sku(&sp)
+                {
                     let old_price = sp.price;
                     if let Some(pick) =
                         relevance_ai::pick_primary_sku(ctx, &sp, runtime.as_deref()).await
@@ -211,6 +257,15 @@ pub async fn filter_sources(
                         let idx = pick.index;
                         for (i, sku) in sp.skus.iter_mut().enumerate() {
                             sku.selected = i == idx;
+                        }
+                        // AI 换规格后必须复核，否则可能重新选中低价表带。
+                        if let Some(reason) = super::relevance_rules::watch_conflict(
+                            &ctx.title,
+                            &ctx.category_name,
+                            &sp,
+                        ) {
+                            log_reject(logs, &RelevanceOutcome::reject(reason), &sp.skus[idx].spec);
+                            continue;
                         }
                         sp.price = sp.skus[idx].price;
                         sp.moq = sp.skus[idx].moq;
@@ -249,7 +304,7 @@ fn filter_basic(
     let mut price_rejects = 0usize;
     for res in results {
         match res {
-            SourceFindResult::Found(sp) if cfg.enabled => {
+            SourceFindResult::Found(sp) => {
                 let out = evaluate_basic(ctx, &sp, cfg);
                 if out.is_rejected() {
                     price_rejects += count_reason(&out, RejectReason::PriceMagnitude);

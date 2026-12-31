@@ -60,13 +60,15 @@ function isRendererHungError(err) {
 function isBlankPageUrl(rawUrl) {
   const u = String(rawUrl ?? "").trim().toLowerCase();
   if (u === "") return true;
-  return /^(about:blank|(chrome|edge|ego):\/\/newtab\/?)$/.test(u);
+  return /^(about:blank|(chrome|edge|ego):\/\/(newtab|new-tab-page)\/?)$/.test(u);
 }
 
 /** 规范化比较导航目标与实际 URL（忽略 query/hash），用于诊断底层导航串扰。 */
 function isUrlMismatch(expected, actual) {
   if (!actual) return "unknown";
   const norm = (raw) => String(raw || "").split(/[?#]/)[0].replace(/\/+$/, "");
+  const product = (raw) => norm(raw).match(/^https:\/\/www\.ozon\.ru\/product\/(?:[^/]*-)?(\d+)$/)?.[1];
+  if (product(expected) && product(expected) === product(actual)) return "false";
   return norm(expected) === norm(actual) ? "false" : "true";
 }
 
@@ -318,11 +320,76 @@ export function createAptBridge(sdk = globalThis, options = {}) {
     }
   }
 
+  // 导航提交后由业务探针判断就绪，避免被不相关资源拖到 DOMContentLoaded 超时。
+  async function openPanelDocument(page, url) {
+    try {
+      await page.goto(url, { waitUntil: "commit", timeout: 20000 });
+    } catch (error) {
+      if (!/timed out/i.test(String(error?.message))) throw error;
+      const wanted = url.split(/[?#]/)[0].match(/(\d{6,})\/?$/)?.[1];
+      const actual = await page.evaluate(() => location.origin === "https://www.ozon.ru"
+        ? location.pathname.match(/(\d{6,})\/?$/)?.[1] : null);
+      if (!wanted || actual !== wanted) throw error;
+    }
+  }
+
+  // 长请求拆成启动、等待和取回。每次调用独立键，导航中断、迟到响应都不能串页。
+  async function runCursor(page, path, probe) {
+    const prefix = path === null ? "" : "window.__APT_API_PATH__ = " + JSON.stringify(path) + ";\n";
+    if (!probe || typeof page.waitForFunction !== "function") {
+      return await page.evaluate(prefix + probe);
+    }
+    const key = "__aptCursor_" + Date.now() + "_" + Math.random().toString(36).slice(2);
+    const slot = "window[" + JSON.stringify(key) + "]";
+    const expr = probe.trim().replace(/;$/, "");
+    try {
+      await page.evaluate(prefix + "(() => {const slot = " + slot + " = {done:false};" +
+        "Promise.resolve(" + expr + ").then(value=>{slot.value=value;slot.done=true}," +
+        "()=>{slot.done=true});return true})()");
+      await page.waitForFunction(k => window[k]?.done === true, key, {timeout: 39000});
+      const result = await page.evaluate(k => window[k]?.value, key);
+      if (!result) throw new Error("异步请求未完成或文档已切换");
+      return result;
+    } finally {
+      await page.evaluate(k => {delete window[k];}, key).catch(() => {});
+    }
+  }
+
   /** 在同一 PDP 文档内轮询毛子面板，直到 widgets_found > 0 或超时（禁止重新 goto 重置文档）。 */
-  async function pollMaoziPdpPanel(page, timeoutMs = 4000) {
+  // 面板先返回销量，卖家报价可能晚到；复用当前详情页，禁止跨 SKU 或币种补价。
+  async function completeSellerQuote(page, panel, url) {
+    const sku = url.split("?")[0].match(/(\d+)\/?$/)?.[1];
+    const row = panel?.data?.[sku];
+    if (!row || !probes.pdp_sellers) return;
+    const hasQuote = item => /₽\s*[1-9]/.test(item?.["跟卖最低价"] || "");
+    if (hasQuote(row)) return;
+    try {
+      const late = await page.evaluate(probes.maozi_pdp_panel);
+      if (hasQuote(late?.data?.[sku])) {
+        for (const key of ["跟卖列表", "跟卖数量", "跟卖最低价", "跟卖最高价"]) {
+          if (late.data[sku][key]) row[key] = late.data[sku][key];
+        }
+        return;
+      }
+      const result = await runCursor(page, null, probes.pdp_sellers);
+      panel.diagnostic.quote_status = result?.ok ? "ok" : result?.reason || "unknown";
+      if (!result?.ok || String(result.sku) !== sku || result.currency !== "RUB") return;
+      const offers = result.offers.filter(o => Number.isFinite(o.price) && o.price > 0);
+      if (!offers.length) return;
+      row.follow_offers = offers;
+      row["跟卖最低价"] = "₽" + Math.min(...offers.map(o => o.price));
+      row["跟卖列表"] = "等" + offers.length + "个卖家";
+    } catch (e) {
+      if (isRendererHungError(e) || /handoff|user_control|control expired/i.test(String(e))) throw e;
+      panel.diagnostic.quote_error = "卖家明细未就绪";
+    }
+  }
+
+  async function pollMaoziPdpPanel(page, timeoutMs = 26000) {
     const script = probes.maozi_pdp_panel ||
       "window.__APT_MAOZI_PDP_PANEL__ && window.__APT_MAOZI_PDP_PANEL__()";
     let panel = { widgets_found: 0, data: {} };
+    let lastReady;
     let attempts = 0;
     let evalError = "";
     const started = Date.now();
@@ -336,9 +403,20 @@ export function createAptBridge(sdk = globalThis, options = {}) {
         panel = { widgets_found: 0, data: {} };
         evalError = String(e && e.message || e);
       }
-      if (panel && Number(panel.widgets_found) > 0) break;
+      if (panel && Number(panel.widgets_found) > 0) {
+        const item = Object.values(panel.data || {})[0];
+        // 销量与跟卖分两次返回。不得把占位符当作无卖家，也不能丢掉已加载的销量。
+        if (!item) break;
+        const sales = String(item["月销量"] ?? "").trim();
+        const low = String(item["跟卖最低价"] ?? "").replace(/[\s,]/g, "");
+        if (/\d/.test(sales)) {
+          lastReady = panel;
+          if (Number(sales) === 0 || /^(?:₽)?[1-9]\d*/.test(low)) break;
+        } else if (Date.now() - started > 14000 && !lastReady && /₽\s*[1-9]/.test(low)) break;
+      }
       await new Promise((r) => setTimeout(r, 500));
     }
+    if (lastReady) panel = lastReady;
     const result = panel && typeof panel === "object" ? panel : { widgets_found: 0, data: {} };
     result.diagnostic = Object.assign({}, result.diagnostic || {}, {
       poll_ms: Date.now() - started,
@@ -429,6 +507,10 @@ export function createAptBridge(sdk = globalThis, options = {}) {
         return { ok: true, url: args.url || "" };
       }
       case "evaluate":
+        // 逐规格卖家探针与批量补采共用异步等待，不受单次 evaluate 的 15 秒上限影响。
+        if (args.script?.startsWith("// APT_SELLER_ASYNC")) {
+          return await runCursor(await ensurePage("ozon"), null, args.script);
+        }
         return await evalProbeOrScript("ozon", "__raw__", args.script || "");
       case "collect_once": {
         // stage1_collect.js 探针返回裸数组；包装成 Electron 契约的 {items, count}。
@@ -518,9 +600,17 @@ export function createAptBridge(sdk = globalThis, options = {}) {
       }
       case "collect_api": {
         // 游标驱动发现层：在同源页面上下文请求 Ozon 列表 JSON，不滚动、不渲染列表 DOM。
+        const path = String(args.path || "");
+        const page = await ensurePage("ozon");
+        // open 阶段导航超时被吞时，槽位可能仍停在 chrome://new-tab-page 或 about:blank，
+        // 此时 window.fetch 会因跨源被拒并报 "Failed to fetch"；发游标请求前先校正同源导航。
+        const curUrl = typeof page.url === "function" ? String((await page.url()) || "") : "";
+        if (!curUrl.startsWith("https://www.ozon.ru") && typeof page.goto === "function") {
+          const target = "https://www.ozon.ru" + (path.startsWith("/") ? path : "/" + path);
+          await page.goto(target, { waitUntil: "domcontentloaded", timeout: 25000 });
+        }
         const probe = typeof probes.ozon_list_api === "string" ? probes.ozon_list_api : "";
-        const prefix = "window.__APT_API_PATH__ = " + JSON.stringify(String(args.path || "")) + ";\n";
-        return await evalProbeOrScript("ozon", "__raw__", prefix + probe);
+        return await runCursor(page, path, probe);
       }
       case "open_pdp": {
         // 打开商品详情页让毛子插件渲染 .mz-widget-product（MDP 面板数据来源）。
@@ -569,7 +659,7 @@ export function createAptBridge(sdk = globalThis, options = {}) {
         const url = args.url || "";
         if (typeof page.goto === "function") {
           try {
-            await page.goto(url, { waitUntil: "domcontentloaded", timeout: 20000 });
+            await openPanelDocument(page, url);
           } catch (e) {
             if (isRendererHungError(e)) {
               if (state.pages[slot] === page) state.pages[slot] = null;
@@ -602,7 +692,7 @@ export function createAptBridge(sdk = globalThis, options = {}) {
             if (typeof page.goto === "function") {
               gotoStarted = Date.now();
               try {
-                await page.goto(url, { waitUntil: "domcontentloaded", timeout: 20000 });
+                await openPanelDocument(page, url);
               } catch (e) {
                 gotoElapsedMs = Date.now() - gotoStarted;
                 if (isRendererHungError(e)) {
@@ -614,6 +704,22 @@ export function createAptBridge(sdk = globalThis, options = {}) {
               gotoElapsedMs = Date.now() - gotoStarted;
             }
             const panel = await pollMaoziPdpPanel(page);
+            // 在复用槽位前读取当前商品属性，不把其他变体的属性带入找源。
+            let characteristics = [];
+            let listingPrice = null;
+            if (probes.sku_specs && panel.widgets_found > 0) {
+              try {
+                const detail = await page.evaluate(probes.sku_specs);
+                if (detail?.ok && detail.sku && url.split("?")[0].match(/(\d+)\/?$/)?.[1] === String(detail.sku)) {
+                  listingPrice = detail.listingPrice;
+                }
+                if (detail?.ok && Array.isArray(detail.characteristics) &&
+                    (!detail.sku || url.split("?")[0].match(/(\d+)\/?$/)?.[1] === String(detail.sku))) {
+                  characteristics = detail.characteristics;
+                }
+              } catch (_) { /* 缺少关键规格时由单件校验拒绝 */ }
+            }
+            await completeSellerQuote(page, panel, url);
             let postGotoUrl = "";
             if (typeof page.url === "function") {
               try {
@@ -631,6 +737,8 @@ export function createAptBridge(sdk = globalThis, options = {}) {
               url_mismatch: isUrlMismatch(url, postGotoUrl),
               post_goto_url: postGotoUrl,
               panel,
+              listingPrice: listingPrice || panel.listingPrice,
+              characteristics,
             };
           } catch (e) {
             return {

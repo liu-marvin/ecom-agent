@@ -490,17 +490,18 @@
     // ================= 7) 跟卖 =================
     var follow = { count: -1, minPrice: null, minPriceCurrency: '', text: '' };
     try {
-      var followState = findByKeys(['modalLink', 'count']) || W.webBestSeller || null;
+      var followState = W.webBestSeller || findByKeys(['modalLink', 'count']) || null;
+      if (followState && followState !== W.webBestSeller && !/otherOffersFromSellers/i.test(followState.modalLink || '')) followState = null;
       if (followState) {
         if (followState.count != null) {
           var fc = parseInt(String(followState.count).replace(/[^\d]/g, ''), 10);
           if (!isNaN(fc)) follow.count = fc;
         }
-        // 跟卖最低价：textRs 里第一个含数字的项
+        // 只取带币种的报价，不能把卖家人数当作价格
         var texts = followState.textRs || [];
         for (var ti = 0; ti < texts.length; ti++) {
           var tt = texts[ti] && texts[ti].content ? texts[ti].content : String(texts[ti] || '');
-          if (tt && /[\d.,]/.test(tt)) {
+          if (tt && /\d/.test(tt) && detectCurrency(tt)) {
             var fmp = money(tt);
             if (fmp != null) {
               follow.minPrice = fmp;
@@ -509,6 +510,22 @@
               break;
             }
           }
+        }
+      }
+    } catch (e) {}
+
+    // 当前 SKU 的「其他卖家」可见入口。不能从整页抓数字或把卖家计数当成价格。
+    try {
+      var other = document.querySelector('[data-widget="webBestSeller"]');
+      var label = other && (other.innerText || other.textContent || '');
+      follow.entryVisible = !!other;
+      var from = label && label.match(/(?:^|\s)от\s+(\d[\d\s\u00a0\u2009\u202f]*(?:[.,]\d+)?)\s*₽/i);
+      if (from && /дешевле|продавц|предложени/i.test(label)) {
+        var low = money(from[1]);
+        if (low > 0) {
+          follow.minPrice = low;
+          follow.minPriceCurrency = 'RUB';
+          follow.visibleMin = true;
         }
       }
     } catch (e) {}
@@ -679,8 +696,10 @@
             var vsku = String(vr.sku || (vr.data && vr.data.sku) || '').trim();
             if (!vsku) continue;
             var data = vr.data || {};
-            var vBlack = variantPrice(data, ['price', 'blackPrice', 'marketingPrice']);
+            var vBlack = variantPrice(data, ['blackPrice', 'marketingPrice']);
             var vCard = variantPrice(data, ['cardPrice', 'greenPrice']);
+            // 只有同时下发独立卡价，且展示价更高时才能将其识别为常规价。
+            if (vBlack == null && vCard != null && money(data.price) > vCard) vBlack = money(data.price);
             var vOriginal = variantPrice(data, ['originalPrice', 'oldPrice', 'previousPrice', 'crossedPrice']);
             var vPrice = vBlack != null ? vBlack : (data.price != null ? money(data.price) : null);
             var specs = variantSpecs(data, vr);
@@ -699,7 +718,7 @@
                 sku: vsku,
                 name: String(data.title || '').trim(),
                 // 三价口径与用户确认一致：black=常规售价、card=实际售价(Ozon 卡价)、original=划线价。
-                // price 保留旧键名 = black，兼容既有前端/落库调用方。
+                // price 仅作展示参考；未标价格类型时不可假定为黑标。
                 price: vPrice,
                 blackPrice: vBlack,
                 cardPrice: vCard,

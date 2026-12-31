@@ -43,7 +43,7 @@ pub struct SourceProduct {
     /// SKU/规格参考图，用于 AI 生成差异化图片。
     pub reference_images: Vec<String>,
     /// 每个 SKU 的具体价格与起批数（从 1688 详情页 SKU 表格抽取）。
-    /// 空数组表示页面未解析到 SKU 明细；非空时 `price`/`moq` 取其中的最低价/最小起批。
+    /// 聚合字段仅供预览；核价必须重新按规格绑定单件价格和库存。
     pub skus: Vec<SourceSku>,
 }
 
@@ -174,9 +174,29 @@ impl SourceProduct {
     /// 运费「包邮」记为 0（属于真实值）。复用 `collectors` 的中文文案解析器。
     pub fn from_detail_json(v: &Value) -> SourceProduct {
         let s = |k: &str| -> String { v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string() };
-        let price = parse_price(&s("price_text"));
+        let price_text = s("price_text");
+        let conditional = v["debug"]["freight_missing"] == true
+            || v["debug"]["conditional_price"] == true || ["新人", "首单", "券后", "补贴价", "限时价", "拿样价", "样品价", "会员价", "老客价", "活动价"]
+            .iter().any(|word| price_text.contains(word));
+        let price = if conditional
+            || price_text.matches(['¥', '￥']).count() > 1
+            || price_text.contains(['~', '～', '–', '-', '至', '起'])
+            || v["ambiguous_price"] == true
+        {
+            0.0
+        } else {
+            parse_price(&price_text)
+        };
         let monthly_sales = parse_int(&s("monthly_sales_text"));
-        let stock = parse_int(&s("stock_text"));
+        let stock_text = s("stock_text");
+        let stock = if ["无货", "缺货", "售罄", "库存不足"]
+            .iter()
+            .any(|v| stock_text.contains(v))
+        {
+            0
+        } else {
+            parse_int(&stock_text)
+        };
         let moq = parse_moq(&s("moq_text"));
         let freight_price = parse_freight(&s("freight_text"));
 
@@ -238,15 +258,10 @@ impl SourceProduct {
                                     .map(|t| parse_price(t))
                             })
                             .unwrap_or(0.0);
-                        let moq = item
-                            .get("moq")
-                            .and_then(|m| m.as_i64())
-                            .or_else(|| {
-                                item.get("moq_text")
-                                    .and_then(|t| t.as_str())
-                                    .map(|t| parse_moq(t))
-                            })
-                            .unwrap_or(moq);
+                        let numeric = item.get("moq").and_then(Value::as_i64).unwrap_or_default();
+                        let written = item.get("moq_text").and_then(Value::as_str).map(parse_moq).unwrap_or_default();
+                        let moq = numeric.max(written).max(parse_moq(&spec)).max(moq);
+                        let stock = if conditional { Some(0) } else { item.get("stock").and_then(Value::as_i64) };
                         if spec.is_empty() || price <= 0.0 {
                             return None;
                         }
@@ -254,6 +269,7 @@ impl SourceProduct {
                             spec,
                             price,
                             moq,
+                            stock,
                             selected: false,
                         })
                     })
@@ -280,11 +296,12 @@ impl SourceProduct {
             );
         }
 
-        // SKU 明细非空时，用「主商品规格」的平均价回填聚合价，供利润核算使用。
+        // SKU 明细非空时，均价仅供采集预览，严禁直接进入利润核算。
         // 旧实现取全体最低价，会把打印机货源里的「打印纸 ¥26.10」当成整机采购价导致利润虚高；
         // 现排除配件/耗材后，对全部主规格 SKU（如 F11D/F12D）取平均，避免单一异常报价拉低成本。
         let (price, moq) = if skus.is_empty() {
-            (price, moq)
+            let had_rows = v["skus"].as_array().is_some_and(|a| !a.is_empty());
+            (price, if had_rows { 0 } else { moq })
         } else {
             let candidates = primary_sku_candidates(&skus).unwrap_or_default();
             let sum: f64 = candidates.iter().map(|&i| skus[i].price).sum();
@@ -305,7 +322,13 @@ impl SourceProduct {
                     sku.selected = true;
                 }
             }
-            (avg_price, min_moq)
+            // 不能把其它规格的单件门槛借给起批数未知的行。
+            let effective = if moq == 0 && skus.iter().any(|s| s.moq == 0) {
+                0
+            } else {
+                moq.max(min_moq)
+            };
+            (avg_price, effective)
         };
 
         SourceProduct {
@@ -313,7 +336,10 @@ impl SourceProduct {
             product_name: s("spec"),
             spec: s("spec"),
             image: normalize_image_url(&s("image")),
-            description: s("description"),
+            description: [s("unit_attributes"), s("description")]
+                .join("\n")
+                .trim()
+                .to_owned(),
             images,
             monthly_sales,
             price,
@@ -566,7 +592,7 @@ pub fn parse_image_search_probe(v: &Value) -> ImageSearchProbe {
 /// O5 去重键：优先按 offerId 折叠同一商品的不同 URL 形态（`?offerId=` /
 /// `/offer/<id>.html` / 附加 `?spm=`）；取不到 offerId 时退回「去查询串 + 小写」
 /// 的规范化 URL。`normalize_1688_url` 只补协议，不足以折叠查询串变体。
-fn probe_href_key(link: &str) -> String {
+pub(crate) fn probe_href_key(link: &str) -> String {
     let normalized = normalize_1688_url(link);
     for marker in ["offerId=", "/offer/"] {
         if let Some(pos) = normalized.find(marker) {
@@ -601,6 +627,23 @@ pub fn dedupe_probe_hrefs(hrefs: &[String]) -> Vec<String> {
         }
     }
     kept
+}
+
+/// 保留图搜顺序，穿插词搜；强型号/品牌命中优先，再按 offer 去重，最后才截断。
+pub(crate) fn merge_candidates(base:&mut ImageSearchProbe, extra:ImageSearchProbe, anchor:&str) {
+    base.card_title_by_href.extend(extra.card_title_by_href);
+    base.card_price_by_href.extend(extra.card_price_by_href);
+    base.image_by_href.extend(extra.image_by_href);
+    let mut all=Vec::new();
+    for i in 0..base.first_few_hrefs.len().max(extra.first_few_hrefs.len()) {
+        all.extend(base.first_few_hrefs.get(i).cloned());
+        all.extend(extra.first_few_hrefs.get(i).cloned());
+    }
+    all.sort_by_key(|url| !base.card_title_by_href.get(url).is_some_and(|title| title.to_ascii_lowercase().contains(anchor)));
+    base.first_few_hrefs=dedupe_probe_hrefs(&all);
+    base.count=base.first_few_hrefs.len() as u64;
+    base.first_href=base.first_few_hrefs.first().cloned().unwrap_or_default();
+    base.no_result=base.count==0;
 }
 
 /// 构建 1688 图片搜索页 URL（air.1688.com 图片搜同款入口）。
@@ -707,35 +750,15 @@ fn parse_freight(s: &str) -> f64 {
 /// 起批数量（MOQ）解析：识别「起批数量 / 起订量 / 最小起订量 / 件起批 / MOQ / beginAmount」等文案，
 /// 并提取其后的第一个整数。若文案中不含 MOQ 关键字，则视为未取到，返回 0。
 fn parse_moq(s: &str) -> i64 {
-    if s.is_empty() {
+    let Ok(re) = regex::Regex::new(
+        r#"(?i)(?:([0-9]+)\s*(?:个|件|套|台|箱|只|双|包)?\s*(?:起批|起订|起定|起购|起售|起发)|(?:混批|起批|起订|起定|moq|beginamount|minorderquantity|minorder|startamount)(?:数量|量)?[\s"'：:=]*([0-9]+))"#,
+    ) else {
         return 0;
-    }
-    // 扩展关键字列表，包括 JSON key beginAmount
-    let has_keyword = s.contains("起批")
-        || s.contains("起订")
-        || s.contains("最小起订")
-        || s.contains("件起批")
-        || s.to_lowercase().contains("moq")
-        || s.to_lowercase().contains("beginamount");
-    if !has_keyword {
-        return 0;
-    }
-    // 提取关键字后的第一个数字
-    let lower = s.to_lowercase();
-    for keyword in &["起批", "起订", "最小起订", "件起批", "moq", "beginamount"] {
-        if let Some(pos) = lower.find(keyword) {
-            let rest = &s[pos + keyword.len()..];
-            // 跳过引号、冒号、等号、空格
-            let rest = rest.trim_start_matches(|c: char| {
-                c == '"' || c == '\'' || c == ':' || c == '=' || c.is_whitespace()
-            });
-            let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-            if !digits.is_empty() {
-                return digits.parse::<i64>().unwrap_or(0);
-            }
-        }
-    }
-    parse_num(s).round() as i64
+    };
+    re.captures_iter(&s.replace(',', ""))
+        .filter_map(|c| c.get(1).or(c.get(2))?.as_str().parse::<i64>().ok())
+        .max()
+        .unwrap_or(0)
 }
 
 /// 提取首个数值：去除货币符号/空格/单位，正确处理千分位与小数点的歧义。

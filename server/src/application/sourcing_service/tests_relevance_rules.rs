@@ -177,3 +177,63 @@ fn test_comparable_weight_mismatch_still_hard_rejected() {
         out.reasons
     );
 }
+
+#[test]
+fn watch_accessory_is_removed_before_ranking_and_profit() {
+    use crate::application::sourcing_service::{relevance, SourcingService};
+    use crate::source_collector::SourceFindResult;
+    let item = crate::collectors::RawOzonItem {
+        title: "Смарт часы ULTRA".into(),
+        ..Default::default()
+    };
+    let ctx = relevance::context_from_item(&item, 0.0);
+    let mut strap = source_product("黑色");
+    strap.product_name = "适配 ULTRA 智能手表硅胶表带".into();
+    strap.price = 100.0;
+    let mut watch = source_product("ULTRA 智能手表带蓝牙通话");
+    watch.description = "另售替换表带".into();
+    for enabled in [true, false] {
+        let cfg = RelevanceConfig {
+            enabled,
+            ..Default::default()
+        };
+        let gate = relevance::SourceGate::new(ctx.clone(), cfg);
+        assert_eq!(
+            gate.reject_reason(&strap).as_deref(),
+            Some("整表误配手表配件")
+        );
+        let kept = relevance::filter_results_sync(
+            vec![
+                SourceFindResult::Found(strap.clone()),
+                SourceFindResult::Found(watch.clone()),
+            ],
+            &ctx,
+            &cfg,
+            &mut Vec::new(),
+        );
+        assert!(matches!(kept.as_slice(), [SourceFindResult::Found(sp)] if sp == &watch));
+    }
+    assert!(SourcingService::source_mismatch_reason(&item, &strap, 200.0).is_some());
+    assert!(SourcingService::source_mismatch_reason(&item, &watch, 200.0).is_none());
+}
+
+#[test]
+fn watch_only_checks_variants_used_for_pricing() {
+    let ctx = RelevanceContext {
+        category_name: "电子产品/智能手表".into(),
+        ..Default::default()
+    };
+    let mut sp = source_product("运动智能手表");
+    sp.skus.push(crate::domain::source::SourceSku {
+        spec: "黑色双表带（钢带+硅胶表带）".into(),
+        selected: true,
+        ..Default::default()
+    });
+    sp.skus.push(crate::domain::source::SourceSku {
+        spec: "仅表带不含主机".into(),
+        ..Default::default()
+    });
+    assert!(!evaluate_basic(&ctx, &sp, &RelevanceConfig::default()).is_rejected());
+    sp.skus[1].selected = true;
+    assert!(evaluate_basic(&ctx, &sp, &RelevanceConfig::default()).is_rejected());
+}

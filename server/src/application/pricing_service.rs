@@ -196,6 +196,13 @@ impl PricingService {
                     None
                 };
                 it["expected_profit_cny"] = json!(expected_profit_cny);
+                if offer_stats::product_quote(&it).is_none() || it["price_basis"] != "follow_lowest" || my_price <= 0.0 {
+                    for key in ["expected_profit_cny","competitor_profit_cny","my_price_cny","profit_margin","competitor_profit","my_price"] {
+                        it[key] = Value::Null;
+                    }
+                    it["pricing_pending"] = json!(true);
+                    it["breakeven_price"]=Value::Null;
+                }
                 // 报价分布可能有 200+ 条，列表页不需要；弹窗通过 /pricing 响应拿统计摘要。
                 if let Some(obj) = it.as_object_mut() {
                     obj.remove("follow_offers_json");
@@ -341,6 +348,7 @@ impl PricingService {
     }
 
     /// 降级局部重算纯计算逻辑：修复卢布误作人民币与 `task["rate"]` 缺失，并支持 `deal_price` 口径。
+    #[cfg(test)]
     pub(crate) fn compute_recompute_fallback(
         product: &Value,
         task: &Value,
@@ -363,7 +371,7 @@ impl PricingService {
         } else {
             match pricing_basis {
                 "collection_price" => collection_price,
-                "follow_lowest" => follow_lowest,
+                "follow_lowest" => offer_stats::product_quote(product).unwrap_or_default(),
                 _ => (collection_price + follow_lowest) / 2.0,
             }
         }
@@ -409,41 +417,6 @@ impl PricingService {
         (decision, payload)
     }
 
-    async fn recompute(
-        product: &Value,
-        task: &Value,
-        source_price: f64,
-        target_margin: f64,
-    ) -> Value {
-        // Bugfix 2：从汇率服务实时取汇率并把卢布基准折算为人民币，再传给 decide_pricing。
-        let rate = factory::build_exchange().ensure_rate().await;
-        let (decision, payload) = Self::compute_recompute_fallback(
-            product,
-            task,
-            source_price,
-            target_margin,
-            rate,
-            config::withdrawal_fee_rate(),
-            config::payment_processing_fee_rate(),
-            crate::application::task_vat_rate(task),
-        );
-        if decision.qualifies {
-            // M1：经 ProductRepository::recompute_pricing（spawn_blocking）。
-            let pid = product["id"].as_i64().unwrap_or(0);
-            let _ = RusqliteProductRepository::recompute_pricing(
-                pid,
-                source_price,
-                decision.my_price,
-                decision.actual_margin,
-                decision.decision.as_str(),
-                &serde_json::to_string(&decision.warnings).unwrap_or_else(|_| "[]".to_string()),
-                decision.breakeven_price,
-            )
-            .await;
-        }
-        payload
-    }
-
     pub async fn select_source(pid: i64, source_id: i64) -> Value {
         let product = match Self::get_one(pid).await {
             Some(p) => p,
@@ -455,8 +428,10 @@ impl PricingService {
             Ok(None) => return json!({ "ok": false, "error": "source not found" }),
             Err(e) => return json!({ "ok": false, "error": format!("查询货源失败: {}", e) }),
         };
-        // M1：经 SourceRepository::set_selected（两步写，与原 UPDATE 逐字节一致）。
-        let _ = RusqliteSourceRepository::set_selected(pid, source_id).await;
+        // 禁止跨商品借用报价，且必须在变更选中状态之前复核。
+        if source.product_id != pid {
+            return json!({"ok":false,"error":"货源不属于当前商品"});
+        }
 
         let task = TaskService::get(product["task_id"].as_i64().unwrap_or(0))
             .await
@@ -464,51 +439,18 @@ impl PricingService {
 
         // 将数据库 Source 实体转换为 SourceProduct，复用完整的货源重算链路：
         // 按新货源的尺寸/重量/运费重新计算国际/尾程运费、佣金、利润，并写回 collected_products。
-        let source_product = SourceProduct {
-            platform: "1688".to_string(),
-            product_name: source.product_name.clone(),
-            spec: source.spec.clone(),
-            image: source.image.clone(),
-            description: source.description.clone(),
-            images: source.images.clone(),
-            monthly_sales: source.monthly_sales,
-            price: source.price,
-            stock: source.stock,
-            moq: source.moq,
-            link: source.link.clone(),
-            freight_price: source.freight_price.unwrap_or(0.0),
-            weight_kg: source.weight_kg.unwrap_or(0.0),
-            length_cm: source.length_cm.unwrap_or(0.0),
-            width_cm: source.width_cm.unwrap_or(0.0),
-            height_cm: source.height_cm.unwrap_or(0.0),
-            shipping_time: source.shipping_time.clone(),
-            reference_images: source.reference_images.clone(),
-            skus: source.skus.clone(),
-        };
-
-        match SourcingService::recompute_source_pricing(&product, &task, &source_product).await {
-            Ok(_) => json!({ "ok": true, "source_price": source_product.price }),
-            Err(e) => {
-                // 完整重算失败时回退到仅更新价格三列，避免前端完全无响应
-                log::warn!("[select_source] 完整货源重算失败，回退仅更新价格: {}", e);
-                let p = Self::recompute(
-                    &product,
-                    &task,
-                    source_product.price,
-                    product
-                        .get("profit_margin")
-                        .and_then(|v| v.as_f64())
-                        .unwrap_or(0.0),
-                )
-                .await;
-                json!({
-                    "ok": true,
-                    "pricing": p,
-                    "source_price": source_product.price,
-                    "note": format!("部分更新: {}", e)
-                })
-            }
+        let mut source_product = SourceProduct::from(&source);
+        if let Err(error) = super::sourcing_service::unit_quote::for_product(&product, &mut source_product) {
+            return json!({"ok":false,"error":error});
         }
+        // 不允许完整核价失败后再用挂牌价或旧运费降级选源。
+        if let Err(error) = SourcingService::recompute_source_pricing(&product, &task, &source_product).await {
+            return json!({"ok":false,"error":error});
+        }
+        if let Err(e) = RusqliteSourceRepository::set_selected(pid, source_id).await {
+            return json!({"ok":false,"error":format!("选中货源失败：{e}")});
+        }
+        json!({ "ok": true, "source_price": source_product.price })
     }
 
     /// 删除指定货源记录。
@@ -640,12 +582,9 @@ impl PricingService {
             candidate, &product, &task, 1,
         )
         .await;
-        if kept.is_empty() {
-            return json!({
-                "ok": false,
-                "error": "该货源与 Ozon 商品不相关（品类/型号/价格量级不符），已按相关性规则拒绝添加"
-            });
-        }
+        let Some(crate::source_collector::SourceFindResult::Found(source)) = kept.into_iter().next() else {
+            return json!({"ok":false,"error":"未找到同款同规格、库存及单件价格可确认的货源"});
+        };
 
         // 7. 写入 product_sources 表（M4 Tier A：经 SourceRepository::insert 走 spawn_blocking 隔离阻塞 I/O，修复评审 D2）。
         match SourcingService::insert_source_product(pid, &source, 0).await {
@@ -702,7 +641,7 @@ impl PricingService {
             .unwrap_or(json!({}));
 
         // 请求体优先，否则沿用已存值
-        let pricing_basis = body
+        let mut pricing_basis = body
             .get("pricing_basis")
             .and_then(|v| v.as_str())
             .map(|s| s.to_string())
@@ -730,11 +669,16 @@ impl PricingService {
             .and_then(|v| v.as_f64())
             .or_else(|| product.get("profit_margin").and_then(|v| v.as_f64()))
             .unwrap_or(0.0);
-        let sp = body
-            .get("source_price")
-            .and_then(|v| v.as_f64())
-            .or_else(|| product["source_price"].as_f64())
-            .unwrap_or(0.0);
+        // 已绑定跟卖货源时，客户端提交的旧均价或手工低价不能覆盖单件报价。
+        let sp = match super::sourcing_service::unit_quote::selected_price(pid,&product).await {
+            Ok(Some(price)) => {
+                pricing_basis = "follow_lowest".to_string();
+                price
+            },
+            Ok(None) => body.get("source_price").and_then(Value::as_f64)
+                .or_else(|| product["source_price"].as_f64()).unwrap_or(0.0),
+            Err(error) => return json!({"ok":false,"error":error}),
+        };
 
         let collection_price = product["collection_price"].as_f64().unwrap_or(0.0);
         let follow_lowest = product["follow_lowest_price"].as_f64().unwrap_or(0.0);
@@ -747,12 +691,16 @@ impl PricingService {
         } else {
             f(&task, "other_fee")
         };
-        let domestic = f(&task, "domestic_logistics");
+        let domestic = product["source_freight_price"].as_f64().filter(|p|*p>0.0)
+            .unwrap_or_else(|| f(&task, "domestic_logistics"));
         let agent = f(&task, "agent_fee");
 
         // 基准售价：支持 deal_price（真实成交价 + 异常清洗 + 三级降级），
         // 以及既有「跟卖报价分布 × 统计口径 × 配送分类」和旧口径对照。
         let offers = offer_stats::parse_offers(product.get("follow_offers_json"));
+        if pricing_basis == "follow_lowest" && offer_stats::competitive_quote(&offers, follow_lowest, collection_price).is_none() {
+            return json!({"ok":false,"error":"主价或跟卖价缺失，请重新补采"});
+        }
         let stat = PricingStat::parse(&pricing_basis);
         let snap = crate::adapters::ozon_russia::OzonMaoziTranslator::from_product_row(&product);
         let deal_res = selection_core::resolve_deal_price(&snap, &[]);
@@ -861,7 +809,9 @@ impl PricingService {
         } else {
             json!(stress.warnings.join("; "))
         };
-        let competitor_profit = if stored_competitor_profit != 0.0 {
+        let competitor_profit = if pricing_basis=="follow_lowest" {
+            profit::competitor_profit_at(basis_price_rmb,&input)
+        } else if stored_competitor_profit != 0.0 {
             stored_competitor_profit
         } else {
             profit::competitor_profit_at(competitor_ref_rmb, &input)
@@ -1029,7 +979,9 @@ impl PricingService {
                         .get("collection_price")
                         .and_then(|x| x.as_f64())
                         .unwrap_or(0.0);
-                    let price_rub = if my_price > 0.0 {
+                    let price_rub = if obj.get("price_basis").and_then(Value::as_str)==Some("follow_lowest") {
+                        offer_stats::competitive_quote(&offer_stats::parse_offers(obj.get("follow_offers_json")), obj.get("follow_lowest_price").and_then(Value::as_f64).unwrap_or_default(), collection_price).unwrap_or_default()
+                    } else if my_price > 0.0 {
                         round2(crate::exchange::cny_to_rub(my_price))
                     } else {
                         collection_price
@@ -1064,6 +1016,14 @@ impl PricingService {
                 crate::application::characteristics_map::merge_into_product(&mut v);
                 // 富描述 → 原生 rich_content：采集已落库但表里无此列，编辑器/AI/导出读不到。
                 inject_rich_content(&mut v);
+                let mut variants = super::listing_draft_service::collected_variants(&v);
+                super::sourcing_service::variant_quote::refresh(pid, &v, &mut variants).await;
+                if !variants.is_empty() {
+                    v["variants"] = Value::Array(variants);
+                }
+                if let Some(audit)=super::sourcing_service::quote_audit::read(pid,&v,&task).await {
+                    v["follow_audit"]=audit;
+                }
                 Some(v)
             }
             _ => None,
@@ -1093,31 +1053,7 @@ impl PricingService {
             log::info!("[pricing] 商品 {} 无选中货源，跳过跟卖后重算", product_id);
             return Ok(());
         };
-        let sp = SourceProduct {
-            platform: if sel.platform.is_empty() {
-                "1688".to_string()
-            } else {
-                sel.platform.clone()
-            },
-            product_name: sel.product_name.clone(),
-            spec: sel.spec.clone(),
-            image: sel.image.clone(),
-            description: sel.description.clone(),
-            images: sel.images.clone(),
-            monthly_sales: sel.monthly_sales,
-            price: sel.price,
-            stock: sel.stock,
-            moq: sel.moq,
-            link: sel.link.clone(),
-            freight_price: sel.freight_price.unwrap_or(0.0),
-            weight_kg: sel.weight_kg.unwrap_or(0.0),
-            length_cm: sel.length_cm.unwrap_or(0.0),
-            width_cm: sel.width_cm.unwrap_or(0.0),
-            height_cm: sel.height_cm.unwrap_or(0.0),
-            shipping_time: sel.shipping_time.clone(),
-            reference_images: sel.reference_images.clone(),
-            skus: sel.skus.clone(),
-        };
+        let sp = SourceProduct::from(&sel);
         SourcingService::recompute_source_pricing(&product, &task, &sp).await
     }
 }

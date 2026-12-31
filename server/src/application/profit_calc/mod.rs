@@ -19,6 +19,28 @@ use serde_json::Value;
 
 mod methods;
 
+/// 跟卖不能以挂牌价、成交均价或推算值冒充可竞争报价。
+pub(crate) fn lowest(it: &collectors::RawOzonItem) -> Option<f64> {
+    super::offer_stats::competitive_quote(&it.follow_offers, it.follow_lowest, it.price)
+}
+
+pub(crate) fn follow_deal(it: &collectors::RawOzonItem) -> selection_core::DealPriceResolution {
+    use platform_spi::{Currency, Money};
+    use selection_core::DealPriceSource;
+    let price = lowest(it).and_then(|p| Money::from_f64_dp(p, Currency::Rub, 2).ok());
+    selection_core::DealPriceResolution {
+        effective_price: price,
+        raw_deal_price: None,
+        anomaly: None,
+        source: if price.is_some() {
+            DealPriceSource::FollowLowest
+        } else {
+            DealPriceSource::Unavailable
+        },
+        note: "按主商品价与最低跟卖价取低，缺跟卖价不回退".into(),
+    }
+}
+
 /// `insert_product` 的定价 / 派生上下文（纯计算，无 DB 副作用）。
 ///
 /// 从 667 行的 `insert_product` 中抽出，目的：让「定价口径」成为一个可单测的深模块
@@ -131,11 +153,14 @@ impl SourcingService {
         adr: f64,
         rate: f64,
     ) -> InsertPricing {
-        let price_basis = task
-            .get("price_basis")
-            .and_then(|v| v.as_str())
-            .unwrap_or("collection_price")
-            .to_string();
+        let price_basis = if source.is_some() {
+            "follow_lowest".to_string()
+        } else {
+            task.get("price_basis")
+                .and_then(|v| v.as_str())
+                .unwrap_or("collection_price")
+                .to_string()
+        };
         // 货源运费优先于任务默认值，与 evaluate_one_source 的成本口径保持一致。
         let domestic = source
             .filter(|s| s.freight_price > 0.0)
@@ -159,7 +184,7 @@ impl SourcingService {
             Self::resolve_basis_rub_for_item(it, &price_basis, pricing_scope);
         // 日志级别/精确串/kv 结构按裁决 G 冻结：把 WARN 降级会让 34→0、225→259，
         // 259 合并判据失效。文案语义澄清见报告「已知问题」，文案治理属 O11 / 批次 1。
-        if basis_st.fallback {
+        if basis_st.fallback && price_basis != "follow_lowest" {
             log::warn!(
                 "[定价] sku={} 核价方式 {} 无跟卖报价分布，回退平均天花板 {:.2}₽",
                 it.sku,
@@ -212,7 +237,8 @@ impl SourcingService {
 
         // 竞品利润仍按「跟卖最低价优先，否则采集价」反算，仅用于比价展示；
         // 与上面的定价天花板是两条独立口径，勿混用。
-        let competitor_ref_rmb = profit::competitor_reference_rmb(it.price, it.follow_lowest, rate);
+        let competitor_ref_rmb =
+            profit::competitor_reference_rmb(it.price, lowest(it).unwrap_or_default(), rate);
         let competitor_profit = profit::competitor_profit_at(competitor_ref_rmb, &input);
 
         // 货源状态：有来源且关键字段齐全 → complete，否则 partial；无来源沿用 item 判定。
@@ -237,7 +263,7 @@ impl SourcingService {
         }
     }
 
-    /// 选品 v2 入库定价（`enable_ai=true`）：主口径采用真实成交价 `@deal_price`，同时产出 `@挂牌基准` 假设对照。
+    /// 选品 v2 入库定价（`enable_ai=true`）：主口径采用最低跟卖价，同时产出 `@挂牌基准` 假设对照。
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn compute_insert_pricing_v2(
         task: &Value,
@@ -253,9 +279,7 @@ impl SourcingService {
         rate: f64,
         policy: &selection_core::SelectionPolicy,
     ) -> InsertPricing {
-        use crate::adapters::ozon_russia::{
-            evaluate_dual_basis, OzonCostContext, OzonMaoziTranslator,
-        };
+        use crate::adapters::ozon_russia::{evaluate_dual_basis, OzonCostContext};
         use crate::application::{round2, round4};
 
         let domestic = source
@@ -269,8 +293,7 @@ impl SourcingService {
         let target_margin =
             extract_policy_min_margin(policy).unwrap_or_else(|| f(task, "min_profit_margin"));
 
-        let snapshot = OzonMaoziTranslator::translate(it);
-        let deal = selection_core::resolve_deal_price(&snapshot, &policy.pricing_basis_chain);
+        let deal = follow_deal(it);
         let hypothetical_rub = if it.price > 0.0 {
             it.price
         } else {
@@ -305,7 +328,8 @@ impl SourcingService {
             next_tier_intl_logistics: None,
         };
         let dual = evaluate_dual_basis(&deal, hypothetical_rub, &cost);
-        let competitor_ref_rmb = profit::competitor_reference_rmb(it.price, it.follow_lowest, rate);
+        let competitor_ref_rmb =
+            profit::competitor_reference_rmb(it.price, lowest(it).unwrap_or_default(), rate);
         let competitor_profit =
             profit::competitor_profit_at(competitor_ref_rmb, &dual.primary_input);
         let source_status =
@@ -313,7 +337,7 @@ impl SourcingService {
         let has_hyp = dual.hypothetical_price_cny > 0.0;
 
         InsertPricing {
-            price_basis: "deal_price".to_string(),
+            price_basis: "follow_lowest".to_string(),
             other,
             source_price,
             source_freight_price,

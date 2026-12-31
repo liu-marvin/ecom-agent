@@ -27,6 +27,7 @@ use crate::persistence::blocking;
 use crate::persistence::repositories::ozon_category_repository::OzonCategoryRepository;
 
 mod collect;
+mod variant_offers;
 
 /// 单个商品探针重试次数（页面 hydrate 慢 / 偶发抖动）。
 const PROBE_MAX_ATTEMPTS: u32 = 10;
@@ -126,7 +127,7 @@ pub async fn deep_collect(product_ids: Vec<i64>) -> Result<Value> {
                     t.sku,
                     detail
                 );
-                // 跟卖到位后按「采集价与跟卖最低价的平均」天花板重算定价：
+                // 跟卖到位后按本轮最低有效报价重算定价：
                 // 首采时跟卖恒 0，my_price 是采集价单极推导的虚高值。
                 if let Err(e) = crate::application::pricing_service::PricingService::recompute_with_selected_source(
                     t.product_id,
@@ -396,10 +397,13 @@ async fn fill_attributes_for_product(
 const PDP_UPDATE_SQL: &str = "UPDATE collected_products SET \
          black_price=?, green_price=?, wallet_price=?, price_currency=?, green_price_inferred=?, \
          is_available=?, seller_name=?, seller_link=?, seller_id=?, \
-                  brand=?, brand_link=?, brand_id=?, \
+                  brand=COALESCE(NULLIF(?,''),brand), brand_link=COALESCE(NULLIF(?,''),brand_link), brand_id=COALESCE(NULLIF(?,0),brand_id), \
          available_stock=?, \
-         follow_seller_count=CASE WHEN ?>0 THEN ? ELSE follow_seller_count END, \
-         follow_lowest_price=CASE WHEN ?>0 THEN ? ELSE follow_lowest_price END, \
+         follow_seller_count=CASE WHEN ?>0 THEN ? ELSE 0 END, \
+         follow_lowest_price=CASE WHEN ?>0 THEN ? ELSE 0 END, \
+         follow_offers_json='[]', price_basis='follow_lowest', my_price=0, profit_margin=0, \
+         competitor_profit=0, pricing_decision='pending_follow', breakeven_price=0, \
+         deal_price_rub=NULL, deal_price_cny=NULL, deal_price_source='', hypothetical_profit_cny=NULL, hypothetical_margin=NULL,  \
          follow_count=?, follow_min_price=?, pdp_sold_count=?, pdp_sold_sum=?, pdp_gmv_sum=?, \
          pdp_avg_price=?, pdp_views=?, pdp_session_count=?, pdp_conv_to_cart=?, pdp_conv_to_order=?, \
          pdp_discount=?, first_list_date=?, lunch_date=?, breadcrumbs=?, ozon_variants=?, \
@@ -445,12 +449,12 @@ fn pdp_update_params(product_id: i64, f: &PdpFields) -> Vec<Value> {
         json!(f.seller_name),
         json!(f.seller_link),
         json!(f.seller_id),
-        // 品牌：所有采集商品统一写死为"无品牌"
-        json!("无品牌"),
-        json!(""),
-        json!(0i64),
+        // 保留详情页真实品牌，不能把品牌货当作白牌。
+        json!(f.brand),
+        json!(f.brand_link),
+        json!(f.brand_id),
         json!(f.available_stock),
-        // 跟卖：双轨同步（见 PDP_UPDATE_SQL 注释）。探针未采到（-1 / None）时保留库内原值。
+        // 跟卖：双轨同步（见 PDP_UPDATE_SQL 注释）。缺报价时清除旧核价，避免沿用历史利润。
         json!(f.follow_count),
         json!(f.follow_count),
         n(f.follow_min_price),

@@ -17,6 +17,9 @@ pub struct SourceSku {
     /// serde(default) 保证历史 sku_prices 行反序列化为 false，零迁移兼容。
     #[serde(default)]
     pub selected: bool,
+    /// 规格行独立库存；历史数据缺失不能套用其他颜色的库存。
+    #[serde(default)]
+    pub stock: Option<i64>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -102,8 +105,12 @@ impl Source {
                 .unwrap_or_default(),
             skus: obj
                 .and_then(|m| m.get("sku_prices"))
-                .and_then(|x| x.as_str())
-                .and_then(|s| serde_json::from_str::<Vec<SourceSku>>(s).ok())
+                // 查询层会展开 JSON 数组；旧接口仍可能传入字符串。
+                .and_then(|x| match x {
+                    Value::Array(_) => serde_json::from_value::<Vec<SourceSku>>(x.clone()).ok(),
+                    Value::String(s) => serde_json::from_str::<Vec<SourceSku>>(s).ok(),
+                    _ => None,
+                })
                 .unwrap_or_default(),
             raw: v.clone(),
         }

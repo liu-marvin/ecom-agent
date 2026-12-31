@@ -210,12 +210,8 @@ impl CollectionWorker {
             ));
         }
 
-        // Bugfix 3：AI采集模式下必须抓逐卖家跟卖报价，供跨境 P25 降级链与竞争分析消费。
-        let price_basis = task
-            .get("price_basis")
-            .and_then(|v| v.as_str())
-            .unwrap_or("collection_price");
-        let need_follow_offers = enable_ai || price_basis != "collection_price";
+        // 所有跟卖任务均需真实报价，禁止用挂牌价兜底。
+        let need_follow_offers = true;
         let selection_policy = crate::adapters::ozon_russia::resolve_task_policy(&task);
         let gate_engine = selection_core::GateEngine::with_builtins();
         if enable_ai {

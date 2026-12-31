@@ -1,9 +1,9 @@
-//! 选品 v2 搜后门禁与货源择优筛选：以真实成交价 `@deal_price` 为主口径评估每条同款货源。
+//! 选品 v2 搜后门禁与货源择优筛选：以最低跟卖价为主口径评估每条同款货源。
 
 use platform_spi::{Currency, Money};
 use rust_decimal::Decimal;
 use selection_core::{
-    resolve_deal_price, GateContext, GateEngine, GateStage, GateVerdict, PostSourceMetrics,
+    GateContext, GateEngine, GateStage, GateVerdict, PostSourceMetrics,
     SelectionPolicy,
 };
 
@@ -61,7 +61,7 @@ struct EvaluatedCandidate {
 
 impl SourcingService {
     /// 选品 v2 搜货源后评估（Stage 2 `PostSource` 门禁）：
-    /// - 全部基于真实成交价 `@deal_price` 测算完整成本与预期利润；
+    /// - 全部基于最低跟卖价 测算完整成本与预期利润；
     /// - 返回 `Ok(results)` 时已按达标优先 + `@deal_price` 预期净利降序排列（首位即最优）；
     /// - 返回 `Err(PostGateRejection)` 表示全部候选触发搜后门禁拦截，携带真实报价与前 3 条货源。
     pub fn select_profitable_source_v2(
@@ -71,16 +71,16 @@ impl SourcingService {
         logs: &mut Vec<String>,
     ) -> Result<Vec<SourceProfitInfo>, PostGateRejection> {
         let snapshot = OzonMaoziTranslator::translate(it);
-        let deal = resolve_deal_price(&snapshot, &req.policy.pricing_basis_chain);
+        let deal = crate::application::profit_calc::follow_deal(it);
         let deal_rub = deal.effective_price.map(|m| m.to_f64()).unwrap_or(0.0);
         let deal_rub_opt = (deal_rub > 0.0).then_some(deal_rub);
         let deal_cny_opt = (req.rate > 0.0 && deal_rub > 0.0).then_some(deal_rub * req.rate);
         let deal_source = deal.source.as_str().to_string();
 
-        if sources.is_empty() {
+        if sources.is_empty() || deal_rub <= 0.0 {
             return Err(PostGateRejection {
-                reject_code: "no_valid_source".to_string(),
-                reject_reason: "无货源候选".to_string(),
+                reject_code: if sources.is_empty() {"no_valid_source"} else {"missing_follow_lowest"}.to_string(),
+                reject_reason: if sources.is_empty() {"无货源候选"} else {"无有效最低跟卖价，禁止回退挂牌价"}.to_string(),
                 deal_price_rub: deal_rub_opt,
                 deal_price_cny: deal_cny_opt,
                 deal_price_source: deal_source,
@@ -94,7 +94,7 @@ impl SourcingService {
             });
         }
 
-        let comm_ref_rub = if deal_rub > 0.0 { deal_rub } else { it.price };
+        let comm_ref_rub = deal_rub;
 
         let ccr = it
             .maozi
@@ -114,6 +114,12 @@ impl SourcingService {
             let SourceFindResult::Found(sp) = src else {
                 continue;
             };
+            let mut bound = sp.clone();
+            if let Err(reason) = super::unit_quote::bind(&super::unit_quote::item_target(it), &it.brand, &mut bound) {
+                logs.push(format!("[单件采购] 排除第{}条：{}", rank + 1, reason));
+                continue;
+            }
+            let sp = &bound;
             if let Some(cand) = evaluate_v2_candidate(
                 it,
                 sp,
@@ -284,7 +290,7 @@ fn evaluate_v2_candidate(
     }
 
     let deal_rub = deal.effective_price.map(|m| m.to_f64()).unwrap_or(0.0);
-    let intl_value_rub = if deal_rub > 0.0 { deal_rub } else { it.price };
+    let intl_value_rub = deal_rub;
     let intl = SourcingService::compute_intl_logistics(
         req.provider,
         req.method,
@@ -564,7 +570,7 @@ mod tests {
         // 1) id=144 在搜后门禁应被拦截（即使跳过搜前门禁也会被 PostSource 拦下）
         let red_ocean_item = RawOzonItem {
             sku: 144,
-            title: "木质 3D 拼装模型".to_string(),
+            title: "Q100 木质 3D 拼装模型".to_string(),
             price: 11391.0,
             follow_lowest: 3570.0,
             follow_sellers: 664,
@@ -582,6 +588,9 @@ mod tests {
             ..Default::default()
         };
         let high_cost_src = SourceFindResult::Found(SourceProduct {
+            moq: 1,
+            stock: 20,
+            product_name: "Q100 单规格测试商品".into(),
             platform: "1688".to_string(),
             price: 350.0,
             weight_kg: 2.3,
@@ -608,8 +617,9 @@ mod tests {
         // 2) 健康蓝海品有多个货源时按预期净利降序择优（50 元优于 80 元排在首位）
         let healthy_item = RawOzonItem {
             sku: 999001,
-            title: "蓝海高毛利商品".to_string(),
+            title: "Q100 蓝海高毛利商品".to_string(),
             price: 6000.0,
+            follow_lowest: 6000.0,
             follow_sellers: 8,
             weight_kg: 0.5,
             maozi_panel_state: MaoziPanelState::Present,
@@ -625,6 +635,9 @@ mod tests {
             ..Default::default()
         };
         let s_higher_cost = SourceFindResult::Found(SourceProduct {
+            moq: 1,
+            stock: 20,
+            product_name: "Q100 单规格测试商品".into(),
             platform: "1688".to_string(),
             price: 80.0,
             weight_kg: 0.5,
@@ -632,6 +645,9 @@ mod tests {
             ..Default::default()
         });
         let s_cheaper = SourceFindResult::Found(SourceProduct {
+            moq: 1,
+            stock: 20,
+            product_name: "Q100 单规格测试商品".into(),
             platform: "pdd".to_string(),
             price: 50.0,
             weight_kg: 0.5,
@@ -669,15 +685,16 @@ mod tests {
             return_reserve_rate: 0.0,
             fx_buffer_rate: 0.0,
             packaging_fee: 0.0,
-            vat_rate: config::vat_rate(),
+            vat_rate: 0.1803,
         };
-        // 成交价 1250 RUB = ¥100；0.3kg 命中 ogl_extra_small (¥2.9 + 0.3*¥24.7 = ¥10.31)；
+        // 成交价和最低跟卖价 1250 RUB = ¥100；0.3kg 命中 ogl_extra_small (¥2.9 + 0.3*¥24.7 = ¥10.31)；
         // 采购 ¥14 + 国内 ¥5 + OGL ¥10.31 + OGL电子服务费等费用后，满足 22% 净利率与 8% 降价压测 -> 通过；
-        // 采购升至 ¥25 时扣除真实 OGL 运费后净利率跌破 22% 门槛 -> 触发拦截。
+        // 采购 ¥25 时净利率 25.66%，仍应通过；¥30 时为 20.66%，低于 22%。
         let item = RawOzonItem {
             sku: 888001,
-            title: "Органайзер настольный".to_string(),
+            title: "Q100 Органайзер настольный".to_string(),
             price: 1250.0,
+            follow_lowest: 1250.0,
             follow_sellers: 5,
             weight_kg: 0.3,
             maozi_panel_state: MaoziPanelState::Present,
@@ -693,6 +710,9 @@ mod tests {
             ..Default::default()
         };
         let safe_src = SourceFindResult::Found(SourceProduct {
+            moq: 1,
+            stock: 20,
+            product_name: "Q100 单规格测试商品".into(),
             platform: "1688".to_string(),
             price: 14.0,
             weight_kg: 0.3,
@@ -705,15 +725,23 @@ mod tests {
             panic!("抗压足够的高毛利蓝海品应放行：{err:?}");
         }
 
-        let thin_src = SourceFindResult::Found(SourceProduct {
+        let mut thin = SourceProduct {
+            moq: 1,
+            stock: 20,
+            product_name: "Q100 单规格测试商品".into(),
             platform: "1688".to_string(),
             price: 25.0,
             weight_kg: 0.3,
             freight_price: 5.0,
             ..Default::default()
-        });
+        };
+        let mid = SourcingService::select_profitable_source_v2(
+            &item, &[SourceFindResult::Found(thin.clone())], &req, &mut logs,
+        ).expect("采购价 25 应满足净利要求");
+        assert!((mid[0].profit_margin - 0.2566).abs() < 0.001, "{:?}", mid[0].profit_margin);
+        thin.price = 30.0;
         let Err(rejected) =
-            SourcingService::select_profitable_source_v2(&item, &[thin_src], &req, &mut logs)
+            SourcingService::select_profitable_source_v2(&item, &[SourceFindResult::Found(thin)], &req, &mut logs)
         else {
             panic!("高采购价在计入真实 OGL 运费后应被拦截");
         };
@@ -729,8 +757,9 @@ mod tests {
         let gate_engine = GateEngine::with_builtins();
         let item = RawOzonItem {
             sku: 888002,
-            title: "Органайзер мини".to_string(),
+            title: "Q100 Органайзер мини".to_string(),
             price: 4000.0,
+            follow_lowest: 4000.0,
             follow_sellers: 5,
             weight_kg: 0.5,
             maozi_panel_state: MaoziPanelState::Present,
@@ -746,6 +775,9 @@ mod tests {
             ..Default::default()
         };
         let src = SourceFindResult::Found(SourceProduct {
+            moq: 1,
+            stock: 20,
+            product_name: "Q100 单规格测试商品".into(),
             platform: "1688".to_string(),
             price: 20.0,
             weight_kg: 0.5,
@@ -788,8 +820,9 @@ mod tests {
         // 列表页无重量与尺寸（跳过搜前门禁），但货源/补齐后为 6.5kg / 53x48x91cm
         let item = RawOzonItem {
             sku: 888003,
-            title: "Детское компьютерное кресло".to_string(),
+            title: "Q100 Детское компьютерное кресло".to_string(),
             price: 3542.0,
+            follow_lowest: 3542.0,
             follow_sellers: 5,
             weight_kg: 0.0,
             maozi_panel_state: MaoziPanelState::Present,
@@ -804,6 +837,9 @@ mod tests {
             ..Default::default()
         };
         let oversized_src = SourceFindResult::Found(SourceProduct {
+            moq: 1,
+            stock: 20,
+            product_name: "Q100 单规格测试商品".into(),
             platform: "1688".to_string(),
             price: 49.0,
             weight_kg: 6.5,

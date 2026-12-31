@@ -15,12 +15,37 @@ use super::relevance_text as text;
 use crate::domain::relevance::{RejectReason, RelevanceConfig, RelevanceContext, RelevanceOutcome};
 use crate::source_collector::SourceProduct;
 
+/// 明确的主件冲突不受可选的量级、相关性和 AI 开关影响。
+pub(super) fn watch_conflict(
+    title: &str,
+    category: &str,
+    sp: &SourceProduct,
+) -> Option<RejectReason> {
+    use selection_core::watch_match::{watch_mismatch, WatchMismatch};
+    let selected = sp
+        .skus
+        .iter()
+        .filter(|s| s.selected)
+        .map(|s| s.spec.as_str());
+    watch_mismatch(title, category, &sp.product_name, &sp.spec, selected).map(|reason| match reason
+    {
+        WatchMismatch::Accessory => RejectReason::WatchAccessory,
+        WatchMismatch::ChildConnectivity => RejectReason::ChildWatchConnectivity,
+    })
+}
+
 /// 基础层结论。把所有命中的拒因一次收齐，便于日志说明「差在哪个字段」。
 pub fn evaluate_basic(
     ctx: &RelevanceContext,
     sp: &SourceProduct,
     cfg: &RelevanceConfig,
 ) -> RelevanceOutcome {
+    if let Some(reason) = watch_conflict(&ctx.title, &ctx.category_name, sp) {
+        return RelevanceOutcome::reject(reason);
+    }
+    if !cfg.enabled {
+        return RelevanceOutcome::relevant();
+    }
     let ozon_text = ctx.full_text();
     let source_text = rule_source_text(sp);
     let ozon_families = text::detect_families(&ozon_text);

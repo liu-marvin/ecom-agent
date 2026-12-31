@@ -171,6 +171,11 @@ impl StdioSessionTransport {
             "scroll_restore": probes::SCROLL_RESTORE,
             "maozi_panel_extract": probes::MAOZI_PANEL_EXTRACT,
             "maozi_pdp_panel": probes::MAOZI_PDP_PANEL,
+            // 搜前面板只要规格，不对每个候选的子 SKU 额外发请求。
+            "pdp_sellers": (req.cmd == "pdp_panel_batch").then_some(crate::enrichment_probes::OZON_SELLER_OFFERS_JS),
+            "sku_specs": (req.cmd == "pdp_panel_batch").then(|| {
+                crate::enrichment_probes::OZON_PDP_STRUCT_JS.replace("const specsOnly = false;", "const specsOnly = true;")
+            }),
             "ozon_list_api": probes::OZON_LIST_API,
             "extract_detail": probes::EXTRACT_DETAIL,
             "pdd_extract_detail": probes::PDD_EXTRACT_DETAIL,

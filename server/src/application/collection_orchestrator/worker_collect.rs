@@ -321,7 +321,7 @@ impl CollectionWorker {
                 hit += 1;
             }
             enriched += 1;
-            let pending = self.filter_new_candidates(vec![item], st).await;
+            let pending = self.filter_new_candidates(vec![item], st, true).await;
             if !pending.is_empty() {
                 self.process_pending_items(pending).await;
             }
@@ -391,7 +391,7 @@ impl CollectionWorker {
                 // 空转轮未跑面板补全，不能把无面板数据的卡片当作未就绪候选处理。
                 let tiles = if enriched { tiles } else { Vec::new() };
                 let seen_before = st.seen.len();
-                let pending = self.filter_new_candidates(tiles, st).await;
+                let pending = self.filter_new_candidates(tiles, st, false).await;
                 let new_unique_this_round = st.seen.len().saturating_sub(seen_before);
                 self.seen_count += new_unique_this_round;
                 if self.enable_ai {
@@ -574,15 +574,22 @@ impl CollectionWorker {
         &mut self,
         tiles: Vec<collectors::RawOzonItem>,
         st: &mut ScrollState,
+        from_pdp: bool,
     ) -> Vec<collectors::RawOzonItem> {
         let mut pending: Vec<collectors::RawOzonItem> = Vec::new();
         let has_source = self.source_collector.is_some() || self.pdd_collector.is_some();
-        for it in tiles {
+        for mut it in tiles {
             self.saw_candidates = true;
 
             // 毛子面板三态判定必须放在 seen.insert 之前：面板没加载出来的 SKU
             // 本轮不消费（不写 seen），留待下一轮滚动让卡片进视口、数据填充后重采。
             // 过去 maozi=None 被当成 unknown 静默放行；现在按三态分开处置。
+            // 已取得报价但缺少销量时，保留重采机会，不记作零销量。
+            if it.maozi.as_ref().is_some_and(|m| m.sales_missing) {
+                self.missing_sales_candidates += 1;
+                log::info!("[采集] SKU {} 面板未提供月销量，保留重采", it.sku);
+                continue;
+            }
             let monthly_sales = it.maozi.as_ref().map(|m| m.monthly_sales);
             match super::orchestrator_core::decide_by_panel(it.maozi_panel_state, monthly_sales) {
                 super::orchestrator_core::PanelDecision::Keep => {
@@ -624,6 +631,32 @@ impl CollectionWorker {
                         ));
                     }
                 }
+            }
+
+            if !from_pdp && crate::application::profit_calc::lowest(&it).is_none() {
+                if let Some(driver) = self.driver_arc.clone() {
+                    let (tx, mut rx) = mpsc::channel(1);
+                    let handle = spawn_pdp_enrich(driver, vec![it], 1, tx);
+                    let result = rx.recv().await;
+                    handle.abort();
+                    match result {
+                        Some(Ok(enriched)) => it = enriched,
+                        Some(Err(err)) => {
+                            self.logs.push(format!("[详情补价] {}", err));
+                            if CollectionOrchestrator::is_control_handed_off_error(&err) {
+                                self.hard_stop = true;
+                                return Vec::new();
+                            }
+                            continue;
+                        }
+                        None => continue,
+                    }
+                }
+            }
+
+            if has_source && crate::application::profit_calc::lowest(&it).is_none() {
+                self.logs.push(format!("[待核价] sku={} 详情补采后主价或跟卖价仍缺失，禁止入库", it.sku));
+                continue;
             }
 
             // 发货区域硬门禁（中国跨境准入）：在货源图搜之前拦截不可跟卖商品，节省配额。
@@ -724,7 +757,7 @@ impl CollectionWorker {
                         .map(|v| format!("¥{:.2}", v))
                         .unwrap_or_else(|| "-".to_string());
                     let msg = format!(
-                        "[{}] [选品门禁][搜前拦截] sku={} code={} 原因={} | 成交价={} 月销={} 周转={} 卖家={} 国际运费={} 零采购保本={}（{}）",
+                        "[{}] [选品门禁][搜前拦截] sku={} code={} 原因={} | 最低跟卖价={} 月销={} 周转={} 卖家={} 国际运费={} 零采购保本={}（{}）",
                         now_str(),
                         it.sku,
                         reject_code,
@@ -779,7 +812,7 @@ impl CollectionWorker {
         pending
     }
 
-    /// 搜货源前 Stage 1 硬门禁：计算真实成交价与零采购保本底线，拦截流量虚高品与红海竞争品。
+    /// 搜货源前 Stage 1 硬门禁：按最低跟卖价计算零采购保本底线，拦截流量虚高品与红海竞争品。
     fn evaluate_pre_source_gate(&self, it: &collectors::RawOzonItem) -> PreGateEval {
         use crate::adapters::ozon_russia::{
             compute_zero_source_breakeven_cny, OzonCostContext, OzonMaoziTranslator,
@@ -787,10 +820,10 @@ impl CollectionWorker {
         use crate::application::sourcing_service::SourcingService;
         use crate::config;
         use platform_spi::{Currency, Money};
-        use selection_core::{resolve_deal_price, GateContext, GateStage};
+        use selection_core::{GateContext, GateStage};
 
         let snapshot = OzonMaoziTranslator::translate(it);
-        let deal = resolve_deal_price(&snapshot, &self.selection_policy.pricing_basis_chain);
+        let deal = crate::application::profit_calc::follow_deal(it);
         let deal_rub = deal.effective_price.map(|m| m.to_f64()).unwrap_or(0.0);
         let deal_cny_val = (self.rate > 0.0 && deal_rub > 0.0).then_some(deal_rub * self.rate);
         let deal_cny = deal_cny_val.and_then(|c| Money::from_f64_dp(c, Currency::Cny, 2).ok());
@@ -1002,7 +1035,7 @@ fn spawn_pdp_enrich(
                                 err
                             );
                         }
-                        let panel_data = entry
+                        let panel_data = entry.filter(|e| e["url_mismatch"] != true && e["url_mismatch"] != "true")
                             .and_then(|e| e.get("panel"))
                             .and_then(|p| {
                                 let found =
@@ -1044,6 +1077,20 @@ fn spawn_pdp_enrich(
                             .and_then(|v| v.as_str())
                             .unwrap_or("");
                         apply_pdp_panel(&mut item, slot, &panel_data, &diagnostic, open_error);
+                        if let Some(price) = entry.filter(|e| e["url_mismatch"] != true && e["url_mismatch"] != "true")
+                            .and_then(|e| e["listingPrice"].as_f64()).filter(|p| *p > 0.0)
+                        {
+                            item.price = price;
+                        }
+                        log::info!("[详情补价] sku={} 主价={} 跟卖={} 核价={:?}",
+                            item.sku, item.price, item.follow_lowest, crate::application::profit_calc::lowest(&item));
+                        if let Some(e) = entry.filter(|e| {
+                            e["url_mismatch"] != true && e["url_mismatch"] != "true"
+                                && e["characteristics"].as_array().is_some_and(|v| !v.is_empty())
+                                && panel_data.get(item.sku.to_string()).is_some()
+                        }) {
+                            item.pdp = Some(collectors::parse_pdp_fields(e));
+                        }
                         let _ = tx.send(Ok(item)).await;
                     }
                 }
@@ -1064,7 +1111,26 @@ fn apply_pdp_panel(
     diagnostic: &serde_json::Value,
     open_error: &str,
 ) {
-    if let Some(data) = collectors::parse_maozi_panel_page(panel_data).remove(&item.sku) {
+    if let Some(mut data) = collectors::parse_maozi_panel_page(panel_data).remove(&item.sku) {
+        // 同一 SKU 的列表与详情可能各缺一部分，不能用占位符覆盖已确认的数据。
+        if let Some(prev) = &item.maozi {
+            if data.sales_missing && !prev.sales_missing && prev.monthly_sales > 0 {
+                data.monthly_sales = prev.monthly_sales;
+                data.sales_missing = false;
+            }
+            if data.rfbs_commission_rates.is_empty() {
+                data.rfbs_commission_rates.clone_from(&prev.rfbs_commission_rates);
+            }
+            if data.weight_g <= 0.0 {
+                data.weight_g = prev.weight_g;
+            }
+            if data.brand.is_empty() {
+                data.brand.clone_from(&prev.brand);
+            }
+            if data.ad_spend_ratio <= 0.0 {
+                data.ad_spend_ratio = prev.ad_spend_ratio;
+            }
+        }
         item.maozi_panel_state = collectors::MaoziPanelState::Present;
         collectors::apply_maozi_panel(item, &data);
     } else {
@@ -1113,3 +1179,7 @@ pub(crate) fn format_panel_diagnostic(diagnostic: &serde_json::Value, open_error
         str_of("url_mismatch"),
     )
 }
+
+#[cfg(test)]
+#[path = "tests_live_follow.rs"]
+mod tests_live_follow;

@@ -260,7 +260,7 @@ impl SourcingService {
             names.push(it.category_name.clone());
         }
         for name in &names {
-            if let Some(rate) = tariff::rate_for_category(name, "rfbs", it.price) {
+            if let Some(rate) = tariff::rate_for_category(name, "rfbs", super::lowest(it).unwrap_or(it.price)) {
                 return Some(rate);
             }
         }

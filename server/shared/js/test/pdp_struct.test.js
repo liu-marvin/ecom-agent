@@ -289,6 +289,45 @@ async function runProbe(html, pageUrl) {
     eq(result.variants[1].image, 'https://cdn/v20.jpg', '变体图取 data.coverImage');
   }
 
+  section('六个变体按货号独立取价，不串用主商品、卡价或相邻行');
+  {
+    const states = {
+      webGallery: { sku: '101', images: [{src:'a'}] },
+      webPrice: {price:'1 352,23 ₽', originalPrice:'1 550 ₽', cardPrice:'990 ₽'},
+      webVariant: {variants: [{sku:'101'}, {sku:'102', price:'910 ₽'}, {sku:'103'}]},
+      webAspects: {aspects:[{variants:[
+        {sku: '103', data:{price:{units:880,nanos:500000000},originalPrice:'980 ₽'}},
+        {sku: '102', data:{oldPrice:1200}},
+        {data:{sku:'104',price:'1 099 ₽',originalPrice:900}},
+        {sku:'105',data:{price:750}},
+        {sku:'106',data:{price:'¥50',cardPrice:899}}
+      ]}]}
+    };
+    const {result} = await runProbe(htmlFromStates(states));
+    eq(result.variants.map(v=>[v.sku,v.price,v.old_price]),[
+      ['101',1352.23,1550], ['102',910,1200], ['103',880.5,980],
+      ['104',1099,null], ['105',750,null], ['106',null,null]
+    ], '合并不同组件中同一 SKU 的价格');
+  }
+
+  section('缺价单独补采：拒绝跳转到其他商品的价格');
+  {
+    const states = {
+      webGallery:{sku:'100',images:[{src:'a'}]}, webCharacteristics:{}, webBrand:{},
+      webPrice:{price:999}, webVariant:{variants:[{sku:'201'},{sku:'202'}]}
+    };
+    const dom = new JSDOM(htmlFromStates(states), {runScripts:'outside-only',url:'https://www.ozon.ru/product/test-100/'});
+    dom.window.fetch = async url => ({
+      ok:true, json: async () => ({widgetStates:{
+        webGallery:{sku:decodeURIComponent(url).includes('/201/')?'201':'100'},
+        webPrice:{price:300, originalPrice:450}
+      }})
+    });
+    const result=await dom.window.eval(SRC);
+    eq(result.variants.map(v=>[v.price,v.old_price]),[[300,450],[null,null]],'只接受同一 SKU');
+    dom.window.close();
+  }
+
   section('完整特性：characteristics[0].short/long 双层结构');
   {
     const full = {

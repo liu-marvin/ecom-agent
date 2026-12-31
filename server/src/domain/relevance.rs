@@ -33,6 +33,8 @@ pub enum RejectReason {
     CategoryConflict,
     /// 货源是耗材/配件/周边，而 Ozon 商品不属该品类。
     ConsumableOrAccessory,
+    WatchAccessory,
+    ChildWatchConnectivity,
     /// 价格相差超过阈值（双向）。
     PriceMagnitude,
     /// 重量量级不符。
@@ -56,6 +58,8 @@ impl RejectReason {
         match self {
             RejectReason::CategoryConflict => "品类冲突",
             RejectReason::ConsumableOrAccessory => "耗材配件",
+            RejectReason::WatchAccessory => "整表误配手表配件",
+            RejectReason::ChildWatchConnectivity => "儿童插卡表误配普通蓝牙表",
             RejectReason::PriceMagnitude => "价格量级",
             RejectReason::WeightMagnitude => "重量量级",
             RejectReason::SizeMagnitude => "尺寸量级",
@@ -210,11 +214,18 @@ impl RelevanceContext {
                 .unwrap_or("")
                 .to_string()
         };
+        // 采集箱的刊登品牌可能被统一设为“无品牌”；跟卖核对仍以原商品面板品牌为准。
+        let panel = p.get("maozi_panel_json").and_then(Value::as_str).and_then(|s| serde_json::from_str::<Value>(s).ok());
+        let brand = panel.as_ref().unwrap_or(&p["maozi_panel_json"]).get("品牌")
+            .and_then(Value::as_str)
+            .filter(|s| !matches!(s.trim(), "" | "-" | "暂无数据" | "无品牌"))
+            .map(str::to_owned)
+            .unwrap_or_else(|| text(&["brand"]));
         let price_rub = num(&["price", "collection_price", "collect_price"]);
         RelevanceContext {
             title: text(&["title", "title_zh"]),
             category_name: text(&["category_name", "category"]),
-            brand: text(&["brand"]),
+            brand,
             attributes: text(&["characteristics", "attributes"]),
             price_cny: if rate > 0.0 { price_rub * rate } else { 0.0 },
             weight_kg: num(&["weight_kg"]),

@@ -12,8 +12,8 @@
  */
 (() => {
   const API_BASE = "https://www.ozon.ru/api/entrypoint-api.bx/page/json/v2?url=";
-  // 必须小于 EgoLite SDK 的 page.evaluate 15s 上限，否则探针 Promise 悬挂会触发 15000ms evaluate 超时。
-  const FETCH_TIMEOUT_MS = 10000;
+  // 桥接层在同一文档内分段等待，不再受单次 evaluate 的 15 秒限制。
+  const FETCH_TIMEOUT_MS = 35000;
 
   function num(s) {
     if (s === null || s === undefined) return 0;
@@ -134,7 +134,8 @@
       for (const key of Object.keys(states)) {
         if (!key.startsWith("tileGridDesktop-")) continue;
         let parsed;
-        try { parsed = JSON.parse(states[key]); } catch (e) { continue; }
+        try { parsed = typeof states[key] === 'string' ? JSON.parse(states[key]) : states[key]; } catch (e) { continue; }
+        if (!Array.isArray(parsed?.items)) continue;
         for (const row of (parsed.items || [])) {
           const item = parseItem(row);
           if (item) items.push(item);
@@ -143,7 +144,7 @@
       let nextPage = data.nextPage || null;
       const pagKey = Object.keys(states).find(k => k.startsWith("infiniteVirtualPaginator"));
       if (!nextPage && pagKey) {
-        try { nextPage = JSON.parse(states[pagKey]).nextPage || null; } catch (e) {}
+        try { const p = states[pagKey]; nextPage = (typeof p === 'string' ? JSON.parse(p) : p)?.nextPage || null; } catch (e) {}
       }
       return { ok: true, items, nextPage, error: "" };
     } catch (e) {

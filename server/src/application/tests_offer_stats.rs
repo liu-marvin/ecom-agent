@@ -183,7 +183,7 @@ fn legacy_basis_is_not_silently_treated_as_p25() {
         resolve_basis_for("collection_price", &o, 999.0, 502.0, ScopeFilter::All);
     assert_eq!(by_collection, 999.0, "按采集价必须直取采集价");
     let (by_follow, _) = resolve_basis_for("follow_lowest", &o, 999.0, 502.0, ScopeFilter::All);
-    assert_eq!(by_follow, 502.0, "按跟卖最低价必须直取跟卖最低价");
+    assert_eq!(by_follow, 100.0, "逐条报价更低时必须使用实际最低报价");
     let (p25, st) = resolve_basis_for("p25", &o, 999.0, 502.0, ScopeFilter::All);
     assert_eq!(p25, 175.0, "p25 口径仍走报价分布");
     assert!(!st.fallback);
@@ -197,5 +197,5 @@ fn no_offers_falls_back_to_average_ceiling() {
     assert!(st.fallback);
     let (legacy, _) =
         resolve_basis_for("follow_lowest", &[], 1234.0, 0.0, ScopeFilter::CrossBorder);
-    assert_eq!(legacy, 1234.0, "跟卖最低价缺失时回退采集价");
+    assert_eq!(legacy, 0.0, "跟卖最低价缺失时禁止回退采集价");
 }

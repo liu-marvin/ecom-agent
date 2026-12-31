@@ -175,7 +175,7 @@ impl ProductRepository for RusqliteProductRepository {
             json!(id),
         ];
         blocking::execute_vals_result(
-            "UPDATE collected_products SET source_price=?, source_freight_price=?, weight_kg=?, length_cm=?, width_cm=?, height_cm=?, intl_logistics=?, tail_logistics=?, category_commission_rate=?, ad_fee_rate=?, my_price=?, profit_margin=?, competitor_profit=?, pricing_decision=?, pricing_warnings=?, breakeven_price=?, hypothetical_price_cny=?, hypothetical_profit_cny=?, hypothetical_margin=?, description=?, images=?, reference_image_urls=?, source_status=? WHERE id=?".to_string(),
+            "UPDATE collected_products SET price_basis='follow_lowest', source_price=?, source_freight_price=?, weight_kg=?, length_cm=?, width_cm=?, height_cm=?, intl_logistics=?, tail_logistics=?, category_commission_rate=?, ad_fee_rate=?, my_price=?, profit_margin=?, competitor_profit=?, pricing_decision=?, pricing_warnings=?, breakeven_price=?, hypothetical_price_cny=?, hypothetical_profit_cny=?, hypothetical_margin=?, description=?, images=?, reference_image_urls=?, source_status=? WHERE id=?".to_string(),
             params,
         )
         .await?;

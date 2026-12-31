@@ -28,6 +28,7 @@ pub struct MaoziPanelData {
     pub rfbs_commission_rates: Vec<f64>,
     pub fbp_commission_rates: Vec<f64>,
     pub brand: String,
+    pub sales_missing: bool,
     pub monthly_sales: i64,
     pub monthly_sales_rub: f64,
     pub monthly_sales_rmb: f64,
@@ -96,7 +97,7 @@ pub fn parse_maozi_fields(v: &Value, _sku: i64) -> Option<MaoziPanelData> {
                 // 毛子插件懒加载：widget 容器先渲染，数据字段后异步填充；
                 // 未填充时类目等字段是占位符 "--"。占位符必须视为「无值」，
                 // 否则 has_any 会把空面板当成有效面板（月销量=0），导致误杀。
-                if s.is_empty() || s == "--" || s == "—" {
+                if s.is_empty() || s == "--" || matches!(s, "—" | "暂无数据" | "-") {
                     return String::new();
                 }
                 return s.to_string();
@@ -154,6 +155,7 @@ pub fn parse_maozi_fields(v: &Value, _sku: i64) -> Option<MaoziPanelData> {
     data.fbp_commission_rates =
         parse_commissions(&s(obj, ["FBP佣金", "FBP佣金（按售价）", "fbp_rate"]));
     data.brand = s(obj, ["品牌"]);
+    data.sales_missing = !s(obj, ["月销量"]).contains(|c: char| c.is_ascii_digit());
     data.monthly_sales = f(obj, ["月销量"]).round() as i64;
     data.monthly_sales_rub = rub(obj, ["月销售额"], rate);
     data.monthly_sales_rmb = rmb(obj, ["月销售额"], rate);
@@ -201,7 +203,7 @@ pub fn parse_maozi_fields(v: &Value, _sku: i64) -> Option<MaoziPanelData> {
     // 跟卖人数：优先从「跟卖列表」文本提取（如 "Aixiang-...等11个卖家" → 11），
     // 其次从「跟卖数量」字段读取（兜底）。
     let follow_list_text = s(obj, ["跟卖列表"]);
-    data.seller_count = if !follow_list_text.is_empty() {
+    data.seller_count = if parse_seller_count_from_list(&follow_list_text) > 0 {
         parse_seller_count_from_list(&follow_list_text)
     } else {
         f(obj, ["跟卖数量"]).round() as i64
@@ -300,7 +302,9 @@ pub fn apply_maozi_panel(item: &mut RawOzonItem, data: &MaoziPanelData) {
     if item.follow_sellers <= 0 && data.seller_count > 0 {
         item.follow_sellers = data.seller_count;
     }
-    if item.follow_lowest <= 0.0 && data.follow_lowest_rub > 0.0 {
+    if data.follow_lowest_rub.is_finite() && data.follow_lowest_rub > 0.0
+        && (item.follow_lowest <= 0.0 || data.follow_lowest_rub < item.follow_lowest)
+    {
         item.follow_lowest = data.follow_lowest_rub;
     }
     if item.follow_highest <= 0.0 && data.follow_highest_rub > 0.0 {

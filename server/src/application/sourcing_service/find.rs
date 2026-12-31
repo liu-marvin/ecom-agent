@@ -39,14 +39,12 @@ impl SourcingService {
             .max(1)
             .saturating_mul(config::source_candidate_multiplier());
         let rel_cfg = config::relevance_config();
-        let gate = if rel_cfg.enabled {
-            Some(super::relevance::SourceGate::new(
-                context_from_item(item, crate::exchange::current_rate()),
-                rel_cfg,
-            ))
-        } else {
-            None
-        };
+        // 起批、库存、规格属于跟卖硬条件，不依赖可选的相关性开关。
+        let gate = Some(super::relevance::SourceGate::new(
+            context_from_item(item, crate::exchange::current_rate()),
+            rel_cfg,
+        ));
+
         let raw = sc
             .search_and_extract_gated(&item.image, candidate_limit, top_x.max(1), cancel, gate)
             .await;
@@ -65,11 +63,9 @@ impl SourcingService {
         runtime: Option<Arc<AiRuntime>>,
     ) -> (Vec<SourceFindResult>, Vec<String>) {
         let cfg = config::relevance_config();
-        if !cfg.enabled {
-            return (raw, Vec::new());
-        }
         let ctx = context_from_item(item, crate::exchange::current_rate());
         let mut logs = Vec::new();
+        let raw = super::unit_quote::filter(raw, &ctx, &mut logs);
         let kept = filter_sources(raw, &ctx, &cfg, enable_ai, runtime, &mut logs).await;
         (kept, logs)
     }
@@ -113,8 +109,8 @@ impl SourcingService {
         adr: f64,
         min_pm: f64,
         rate: f64,
-        price_basis: &str,
-        pricing_scope: &str,
+        _price_basis: &str,
+        _pricing_scope: &str,
         // 随售价流失的损耗准备金/汇损缓冲与固定包材费，与入库定价同口径。
         return_reserve_rate: f64,
         fx_buffer_rate: f64,
@@ -131,10 +127,14 @@ impl SourcingService {
         // 类目佣金率 / 广告费率：来自商品（毛子 ERP 面板）或任务配置，全链路共享、逐源不变，
         // 故在循环外解析一次，避免每条货源重复走网络/面板。
         // 面板三档按 Ozon 售价分档（≤1500 / ≤5000 / >5000 ₽），不能取最大值。
+        let Some(basis_rub) = crate::application::profit_calc::lowest(it) else {
+            logs.push(format!("[跟卖] sku={} 无有效最低跟卖价，禁止回退挂牌价",it.sku));
+            return None;
+        };
         let ccr_from_panel = it
             .maozi
             .as_ref()
-            .and_then(|m| tariff::pick_band_rate(&m.rfbs_commission_rates, it.price));
+            .and_then(|m| tariff::pick_band_rate(&m.rfbs_commission_rates, basis_rub));
         let (ccr, ccr_source) = match ccr_from_panel {
             Some(r) => (r, "毛子ERP面板"),
             None => match Self::resolve_commission_rate(it) {
@@ -176,27 +176,19 @@ impl SourcingService {
             adr_resolved * 100.0
         );
 
-        // 门槛判定的售价基准必须与入库定价是同一个 P：按任务「核价方式」解析一次，
-        // 逐条货源复用。首采只有毛子面板的聚合跟卖值，没有逐卖家报价分布（offers 为空），
-        // p25 等统计口径会自动回退平均天花板并留痕。
-        // 注：basis_st.fallback 只是「空报价分布」标记；collection_price / follow_lowest
-        // 直取口径下售价不受 offers 影响（语义澄清见报告「已知问题」，日志串按裁决 G 冻结）。
-        let (basis_rub, basis_st) =
-            Self::resolve_basis_rub_for_item(it, price_basis, pricing_scope);
-        log::info!(
-            "[定价] sku={} 核价方式={} 判定基准={:.2}₽ 回退={} 样本={}",
-            it.sku,
-            price_basis,
-            basis_rub,
-            basis_st.fallback,
-            basis_st.sample
-        );
+        log::info!("[跟卖] sku={} 最低报价={:.2}₽",it.sku,basis_rub);
 
         let mut results: Vec<SourceProfitInfo> = Vec::with_capacity(sources.len());
 
         for (rank, source) in sources.iter().enumerate() {
             match source {
                 SourceFindResult::Found(sp) => {
+                    let mut bound = sp.clone();
+                    if let Err(reason) = super::unit_quote::bind(&super::unit_quote::item_target(it), &it.brand, &mut bound) {
+                        logs.push(format!("[单件采购] 排除第{}条：{}", rank + 1, reason));
+                        continue;
+                    }
+                    let sp = &bound;
                     if let Some(info) = Self::evaluate_one_source(
                         it,
                         sp,

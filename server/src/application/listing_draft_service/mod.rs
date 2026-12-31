@@ -21,6 +21,8 @@ mod ozon_model;
 mod ozon_payload;
 mod ozon_price;
 mod ozon_variants;
+mod variant_prices;
+pub(crate) use variant_prices::collected_variants;
 mod product_enrich;
 // 富内容派生规则需要被 pricing_service::get_one 复用（商品详情接口注入 rich_content）。
 pub(crate) mod rich_content;

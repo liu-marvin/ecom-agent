@@ -51,6 +51,7 @@ fn empty_item() -> collectors::RawOzonItem {
 
 fn maozi_with_pct() -> collectors::MaoziPanelData {
     collectors::MaoziPanelData {
+        sales_missing: false,
         raw_json: String::new(),
         category: String::new(),
         rfbs_commission_rates: Vec::new(),

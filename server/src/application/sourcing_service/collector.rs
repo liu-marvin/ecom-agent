@@ -429,17 +429,24 @@ impl SourcingService {
         let noop_cancel = Arc::new(AtomicBool::new(false));
         let candidate_limit = top_x.saturating_mul(config::source_candidate_multiplier());
         let rel_cfg = config::relevance_config();
-        let gate = if rel_cfg.enabled {
-            Some(super::relevance::SourceGate::new(
-                crate::domain::relevance::RelevanceContext::from_product_row(
-                    p,
-                    crate::exchange::current_rate(),
-                ),
-                rel_cfg,
-            ))
-        } else {
-            None
-        };
+        // 起批、库存、规格属于跟卖硬条件，不依赖可选的相关性开关。
+        let gate = Some(super::relevance::SourceGate::new(
+            super::relevance::stored_context(
+                p,
+                crate::exchange::current_rate(),
+            ),
+            rel_cfg,
+        ));
+
+        // 多规格按各自图片找源；有无跟卖价仅决定能否核算利润。
+        if platform == "1688" {
+            let variants = crate::application::listing_draft_service::collected_variants(p);
+            if variants.iter().any(|v|v.get("follow_status").is_some()) {
+                let result = super::variant_quote::search(pid,p,&variants,collector.as_ref(),top_x).await;
+                collector.close().await;
+                return result;
+            }
+        }
         let results = collector
             .search_and_extract_gated(&image_url, candidate_limit, top_x.max(1), noop_cancel, gate)
             .await;

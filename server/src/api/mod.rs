@@ -118,6 +118,7 @@ fn routes_products(router: Router) -> Router {
             "/api/products/:id/select-source",
             post(handlers::select_source),
         )
+        .route("/api/products/:id/preflight", get(handlers::product_preflight))
         .route("/api/products/:id/pricing", post(handlers::pricing))
         .route(
             "/api/products/:id/review-summary",

@@ -20,6 +20,9 @@ function createMockSdk(options = {}) {
         throw err;
       }
       calls.push({ op: "evaluate", id, script });
+      if (script === "sku_specs") return options.detail;
+      if (script === "pdp_sellers") return options.sellers;
+      if (options.nextPanel && String(script).includes("__APT_MAOZI_PDP_PANEL__")) return options.nextPanel();
       if (options.pdpPanelHit && String(script).includes("__APT_MAOZI_PDP_PANEL__")) {
         return { widgets_found: 1, data: {} };
       }
@@ -171,6 +174,19 @@ test("collect_api / open_pdp / fetch_pdp_panel 游标与 PDP 面板命令分发"
   const panel = await bridge.dispatch("fetch_pdp_panel");
   assert.equal(panel.ok, true);
   assert.ok(calls.filter((c) => c.op === "evaluate").at(-1).script.includes("window.__APT_MAOZI_PDP_PANEL__()"));
+});
+
+test("collect_api 在槽位仍停留空白页时先补同源导航，避免跨源 Failed to fetch", async () => {
+  const { sdk, calls } = createMockSdk();
+  const bridge = createAptBridge(sdk, {
+    probes: { ozon_list_api: "window.__APT_OZON_LIST_API__()" },
+  });
+  await bridge.dispatch("collect_api", { path: "/category/umnye-chasy-15516/" });
+  const goto = calls.filter((c) => c.op === "goto").at(-1);
+  assert.equal(goto.url, "https://www.ozon.ru/category/umnye-chasy-15516/");
+  const evalScript = calls.filter((c) => c.op === "evaluate").at(-1).script;
+  assert.ok(evalScript.includes('window.__APT_API_PATH__ = "/category/umnye-chasy-15516/"'));
+  assert.ok(evalScript.includes("window.__APT_OZON_LIST_API__()"));
 });
 
 test("pdp_panel 并发多 Page 池按 slot 独立导航与提取", async () => {
@@ -790,4 +806,100 @@ test("pdp_panel_batch 串行锁避免共享 active target 并发导航串扰", a
   assert.equal(batch.ok, true);
   assert.equal(maxInFlight, 1, "所有 Page 操作应串行，不应出现并发交叠");
   assert.deepEqual(batch.results.map((r) => r.url_mismatch), ["false", "false", "false"]);
+});
+
+test("跟卖只使用当前商品详情属性，不串用其他槽位颜色", async () => {
+  const characteristics = [{ name: "Цвет", value: "Светло-зеленый" }];
+  const { sdk } = createMockSdk({ pdpPanelHit: true, detail: { ok: true, sku: "3089767016", characteristics } });
+  const bridge = createAptBridge(sdk, { probes: { sku_specs: "sku_specs" } });
+  const batch = await bridge.dispatch("pdp_panel_batch", { items: [
+    { slot: 0, url: "https://www.ozon.ru/product/g7-3089767016/" },
+    { slot: 1, url: "https://www.ozon.ru/product/g7-3089767017/" },
+  ] });
+  assert.deepEqual(batch.results.map(r => r.characteristics), [characteristics, []]);
+});
+
+test("列表长请求立即交还 evaluate，分段等结果并清理临时键", async () => {
+  const {sdk} = createMockSdk();
+  const space = await sdk.taskSpace();
+  const page = await space.newPage();
+  const browserWindow = {};
+  const {runInNewContext} = await import("node:vm");
+  page.url = async () => "https://www.ozon.ru/search/";
+  page.evaluate = async (fn, k) => {
+    const r = runInNewContext(typeof fn === "function" ? "(" + fn + ")(k)" : fn, {window:browserWindow,k});
+    assert.equal(typeof r?.then, "undefined");
+    return r;
+  };
+  let waited = false;
+  page.waitForFunction = async (fn,k,opts) => {
+    waited = true;
+    assert.ok(opts.timeout > 35000);
+    assert.equal(await page.evaluate(fn,k),true);
+  };
+  const bridge = createAptBridge(sdk,{probes:{ozon_list_api:'Promise.resolve({ok:true,items:[window.__APT_API_PATH__]})'}});
+  const r = await bridge.dispatch("collect_api",{path:"/search/?page=2"});
+  assert.ok(waited);
+  assert.equal(r.items[0],"/search/?page=2");
+  assert.equal(Object.keys(browserWindow).some(k=>k.startsWith("__aptCursor_")),false);
+});
+
+test("详情导航超时但已提交正确 SKU 才能继续轮询", async () => {
+  const {sdk} = createMockSdk({pdpPanelHit:true});
+  const space = await sdk.taskSpace();
+  const page = await space.newPage();
+  page.goto = async () => { throw new Error("page.goto timed out"); };
+  page.url = async () => "https://www.ozon.ru/product/1234567/";
+  const old = page.evaluate;
+  page.evaluate = async script => typeof script === "function" ? "1234567" : old(script);
+  const b = createAptBridge(sdk);
+  const r = await b.dispatch("pdp_panel_batch",{items:[{slot:0,url:"https://www.ozon.ru/product/1234567/"}]});
+  assert.equal(r.results[0].panel.widgets_found,1);
+  const mismatch = await b.dispatch("pdp_panel_batch",{items:[{slot:0,url:"https://www.ozon.ru/product/7654321/"}]});
+  assert.equal(mismatch.results[0].ok,false);
+});
+
+test("销量先到、跟卖报价后到时继续等待并保留原始报价", async () => {
+  let tick = 0;
+  const { sdk } = createMockSdk({
+    nextPanel: () => ({ widgets_found: 1, data: {
+      "5249650090": { 月销量: "217", 跟卖最低价: ++tick === 1 ? "--" : "₽6430.00" }
+    }}),
+    detail: { ok: true, sku: "5249650090", listingPrice: 4094, characteristics: [] },
+  });
+  const bridge = createAptBridge(sdk, {
+    probes: { maozi_pdp_panel: "window.__APT_MAOZI_PDP_PANEL__()", sku_specs: "sku_specs" },
+  });
+  const batch = await bridge.dispatch("pdp_panel_batch", {
+    items: [{ slot: 0, url: "https://www.ozon.ru/product/5249650090/" }],
+  });
+  assert.equal(batch.results[0].listingPrice, 4094);
+  assert.equal(batch.results[0].panel.data["5249650090"].跟卖最低价, "₽6430.00");
+  assert.equal(tick, 2);
+});
+
+test("详情面板始终缺价时使用同 SKU 卖家明细，不串用其他 SKU", async () => {
+  const original = Date.now;
+  let time = original();
+  try {
+    Date.now = () => (time += 10000);
+    for (const sku of ["4156557759", "4156557760"]) {
+      const { sdk } = createMockSdk({
+        nextPanel: () => ({ widgets_found: 1, data: {
+          "4156557759": { 月销量: "63", 跟卖最低价: "--" }
+        }}),
+        sellers: { ok: true, sku, currency: "RUB", offers: [{ price: 0 }, { price: 2090 }, { price: 2060 }] },
+      });
+      const bridge = createAptBridge(sdk, {
+        probes: { maozi_pdp_panel: "window.__APT_MAOZI_PDP_PANEL__()", pdp_sellers: "pdp_sellers" },
+      });
+      const batch = await bridge.dispatch("pdp_panel_batch", {
+        items: [{ slot: 0, url: "https://www.ozon.ru/product/4156557759/" }],
+      });
+      const row = batch.results[0].panel.data["4156557759"];
+      assert.equal(row.跟卖最低价, sku === "4156557759" ? "₽2060" : "--");
+    }
+  } finally {
+    Date.now = original;
+  }
 });

@@ -105,3 +105,33 @@ test("面板仅渲染占位符骨架时视为未就绪，等待插件异步填�
   assert.equal(filled.widgets_found, 1);
   assert.equal(filled.diagnostic.reason, "ok");
 });
+
+test("主售价排除银行优惠和划线价", () => {
+  const box = {
+    innerText: "3 685 ₽\nС банками\n4 094 ₽\n12 999 ₽\nС другими банками",
+    querySelectorAll: () => ["3 685 ₽", "4 094 ₽", "12 999 ₽"].map(innerText => ({ innerText, closest: () => null })),
+  };
+  const result = vm.runInNewContext(PROBE, {
+    document: { querySelector: sel => sel === ".mz-widget-product" ? { innerText: "SKU：5249650090\n月销量：217" } : box },
+    location: { pathname: "/product/r36t-5249650090/" },
+    getComputedStyle: () => ({ textDecorationLine: "none" }),
+  });
+  assert.equal(result.listingPrice, 4094);
+});
+
+test("S518 同款页补重量和报价，不把暂无数据当作月销零", () => {
+  const texts = {
+    ".mz-widget-product": "SKU：250831398\n月销量：暂无数据\n类目：暂无数据\n跟卖最低价：--",
+    '[data-widget="webBestSeller"]': "Есть дешевле\nот 442 ₽\n2",
+    '[data-widget="webCharacteristics"]': "Артикул\n250831398\nВес товара, г\n20\n",
+  };
+  const probe = sku => vm.runInNewContext(PROBE, {
+    document: {querySelector: key => texts[key] ? {innerText:texts[key]} : null},
+    location: {pathname:"/product/" + sku + "/"},
+  });
+  const row = probe(250831398);
+  assert.equal(row.diagnostic.sales_missing, true);
+  assert.equal(row.data[250831398]["重量"], "20g");
+  assert.equal(row.data[250831398]["跟卖最低价"], "₽442");
+  assert.equal(probe(250831399).widgets_found, 0);
+});

@@ -539,12 +539,26 @@
   function extractSkus() {
     const skus = [];
     const seen = new Set();
-    const pushSku = (spec, price, moq) => {
+    const pushSku = (spec, price, moq, rowText = '', rawStock = null) => {
+      // 不用整页总库存推断某个颜色可售，不用阶梯最低价代替单件价。
+      const count = rowText.match(/库存\s*[:：]?\s*([\d,]+)|([\d,]+)\s*(?:件|台|个|套)?\s*可售/);
+      const stock = /缺货|售罄|无货|库存不足|已抢光|新人价|定金|[¥￥][\d,.\s]+[-~～至起]|[¥￥][\s\S]*[¥￥]/.test(rowText)
+        ? 0 : count ? Number((count[1] || count[2]).replace(/,/g,'')) : rawStock;
+      const min = rowText.match(/(\d+)\s*(?:个|件|套|台|箱)?\s*(?:起批|起订)/);
+      if (min) moq = Math.max(moq || 0, Number(min[1]));
       if (!spec || !(price > 0)) return;
       const key = spec + '|' + price;
-      if (seen.has(key)) return;
+      if (seen.has(key)) {
+        // 冲突时不让另一份重复 DOM 的库存覆盖缺货标记。
+        const prev = skus.find(s => s.spec === spec.trim() && s.price === price);
+        if (prev) {
+          prev.moq = Math.max(prev.moq, moq || 0);
+          if (stock === 0 || prev.stock == null) prev.stock = stock;
+        }
+        return;
+      }
       seen.add(key);
-      skus.push({ spec: spec.trim(), price: price, moq: moq || 0 });
+      skus.push({ spec: spec.trim(), price: price, moq: moq || 0, stock });
     };
     const priceRe = /[¥￥]\s*([\d,]+(?:\.\d{1,2})?)/;
 
@@ -567,7 +581,7 @@
         const price = parseFloat(pm[1].replace(/,/g, ''));
         if (!(price > 0)) continue;
         if (!spec) continue;
-        pushSku(spec, price, 0);
+        pushSku(spec, price, 0, vtext(row));
       }
     } catch (e) { logError(e, 'sku-list-row'); }
     if (skus.length > n0) debug.sku_strategy = 'sku-list-row';
@@ -616,7 +630,7 @@
           const moq = moqM
             ? parseInt(moqM[1] || moqM[2] || moqM[3] || moqM[4], 10)
             : 0;
-          pushSku(spec, price, moq);
+          pushSku(spec, price, moq, t);
         }
       } catch (e) { logError(e, 'sku-rows:' + sel); }
     }
@@ -642,7 +656,7 @@
               const m = (pe.textContent || '').match(priceRe);
               if (m) { price = parseFloat(m[1].replace(/,/g, '')); if (price > 0) break; }
             }
-            if (price > 0) pushSku(spec, price, 0);
+            if (price > 0) pushSku(spec, price, 0, vtext(opt));
           }
         }
         if (skus.length) debug.sku_strategy = 'sku-dom-options';
@@ -707,7 +721,7 @@
               }
               if (!(price > 0)) continue;
               const moq = item.minOrderQuantity || item.beginAmount || item.moq || item.batchNum || 0;
-              pushSku(String(spec), Number(price), Number(moq) || 0);
+              pushSku(String(spec), Number(price), Number(moq) || 0, "", item.stock ?? item.canBookCount ?? null);
             }
           }
         }

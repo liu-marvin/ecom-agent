@@ -98,6 +98,12 @@ assert(
   '卡片无价格时不得臆造 0 价'
 );
 
+const dense = run(Array.from({length:60}, (_,i) =>
+  '<div class="searchOfferWrapper"><a href="https://detail.1688.com/offer/' +
+  (123456789+i) + '.html"><img src="//cbu01.alicdn.com/img/ibank/item.jpg"></a></div>').join(''));
+assert(dense.firstFewHrefs.length === 60, '后排货源也要进入规格排序');
+assert(!!dense.imageByHref[dense.firstFewHrefs[59]], '尾部卡片与图片同步保留');
+
 console.log(`\n${passed} passed / ${failed} failed`);
 if (failed > 0) {
   fails.forEach((f) => console.error('  - ' + f));

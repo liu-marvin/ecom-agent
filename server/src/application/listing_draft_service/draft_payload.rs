@@ -111,10 +111,13 @@ pub(crate) fn build_draft_payload(
 }
 
 /// 草稿售价（**卢布**）：`my_price`(CNY) / 汇率；汇率不可用或无定价时回落到
-/// `collection_price`(RUB)。提取成纯函数便于单测，且 SKU 子表回落价复用同一口径，
+/// `collection_price`(RUB)。提取成纯函数便于单测，
 /// 避免「主商品卢布 + SKU 人民币」的 12 倍币种错配。
 pub(crate) fn draft_price_rub_with_rate(product: &Value, rub_to_cny_rate: f64) -> f64 {
     let num = |key: &str| product.get(key).and_then(|v| v.as_f64()).unwrap_or(0.0);
+    if product["price_basis"] == "follow_lowest" {
+        return crate::application::offer_stats::product_quote(product).unwrap_or_default();
+    }
     let collection = num("collection_price");
     let my_price = num("my_price");
     if my_price > 0.0 && rub_to_cny_rate > 0.0 {
@@ -172,22 +175,8 @@ fn variant_num(v: &Value, keys: &[&str]) -> f64 {
 
 /// 若采集源提供多 SKU，写入草稿的 SKU 子表。
 pub(crate) async fn save_draft_skus(draft_id: i64, product: &Value, pid: i64) {
-    // 变体数据可能落在三个地方，按可信度回落：
-    //   1. `variants` 列（旧采集路径 / 草稿回显）；
-    //   2. `ozon_variants` 列（PDP 深度采集写入，字段为 JS 探针 camelCase：
-    //      price/blackPrice/cardPrice/originalPrice、weightG/lengthMm/widthMm/heightMm）；
-    //   3. `skus` 列（最早期路径）。
-    // 深度采集后 `variants` 常为 [] 而 `ozon_variants` 里才有逐 SKU 三价/规格，
-    // 故必须把 ozon_variants 放在 skus 之前，否则多 SKU 商品的草稿里全是主商品兜底值。
-    let variants = product
-        .get("variants")
-        .or_else(|| product.get("ozon_variants"))
-        .or_else(|| product.get("skus"))
-        .cloned()
-        .unwrap_or(json!([]));
-    let Some(arr) = variants.as_array() else {
-        return;
-    };
+    let mut arr = super::collected_variants(product);
+    crate::application::sourcing_service::variant_quote::refresh(pid, product, &mut arr).await;
     if arr.is_empty() {
         return;
     }
@@ -212,12 +201,11 @@ pub(crate) async fn save_draft_skus(draft_id: i64, product: &Value, pid: i64) {
         dim_mm("width_cm", "width_mm"),
         dim_mm("height_cm", "height_mm"),
     );
-    let rate = crate::exchange::current_rate();
     let skus: Vec<Value> = arr
         .iter()
         .enumerate()
         .map(|(idx, v)| {
-            let mut sku = map_variant_to_sku(v, product, fb_l, fb_w, fb_h, rate);
+            let mut sku = map_variant_to_sku(v, fb_l, fb_w, fb_h);
             if let Some(obj) = sku.as_object_mut() {
                 obj.insert("sort_order".to_string(), json!(idx as i64));
             }
@@ -231,29 +219,9 @@ pub(crate) async fn save_draft_skus(draft_id: i64, product: &Value, pid: i64) {
 
 /// 把采集端的一个变体对象映射为草稿 SKU 子表记录（纯函数，易于单测）。
 ///
-/// - 价格/尺寸/重量优先取变体自有值，缺省时回落到商品级采集值；
-/// - 采不到的价格用商品级卢布售价兜底，避免 SKU 子表全 0；
-/// - 缺失的尺寸/重量保留 0，前端“变体设置”里呈现为空白，供人工补填（不编造数据）。
-fn map_variant_to_sku(
-    v: &Value,
-    product: &Value,
-    fb_l: f64,
-    fb_w: f64,
-    fb_h: f64,
-    rub_to_cny_rate: f64,
-) -> Value {
-    // ★ 币种纪律：主草稿 price 是卢布，回落价必须同口径。旧实现直接取
-    // `my_price`（人民币），会让 SKU 价格比主商品小 12 倍。
-    let fallback_price = product
-        .get("price_rub")
-        .and_then(|x| x.as_f64())
-        .unwrap_or_else(|| draft_price_rub_with_rate(product, rub_to_cny_rate));
-    let fallback_old = product
-        .get("collection_price")
-        .and_then(|x| x.as_f64())
-        .or_else(|| product.get("old_price").and_then(|x| x.as_f64()))
-        .unwrap_or(0.0);
-    let price = variant_num(v, &["price", "blackPrice"]);
+/// 仅尺寸可回落商品级数据。价格和重量缺失保留 0，由编辑器提示补填。
+fn map_variant_to_sku(v: &Value, fb_l: f64, fb_w: f64, fb_h: f64) -> Value {
+    let price = variant_num(v, &["price"]);
     let old_price = variant_num(v, &["old_price", "originalPrice"]);
     let weight_g = variant_num(v, &["weight_g", "weightG"]);
     let length_mm = variant_num(v, &["length_mm", "lengthMm"]);
@@ -272,8 +240,8 @@ fn map_variant_to_sku(
         "image": v.get("image").cloned().unwrap_or(json!("")),
         "images": v.get("images").cloned().unwrap_or(json!([])),
         "purchase_price": variant_num(v, &["purchase_price"]),
-        "price": if price > 0.0 { price } else { fallback_price },
-        "old_price": if old_price > 0.0 { old_price } else { fallback_old },
+        "price": price,
+        "old_price": if old_price > price { old_price } else { 0.0 },
         "color_name": v.get("color_name").cloned().unwrap_or(json!("")),
         "color": v.get("color").cloned().unwrap_or(json!("")),
         "size": v.get("size").cloned().unwrap_or(json!("")),
@@ -289,15 +257,6 @@ fn map_variant_to_sku(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn product_with() -> Value {
-        json!({
-            "price_rub": 1379.0,
-            "collection_price": 1307.0,
-        })
-    }
-
-    const TEST_RATE: f64 = 0.0893;
 
     #[test]
     fn test_variant_num_picks_first_present_key() {
@@ -315,7 +274,6 @@ mod tests {
 
     #[test]
     fn test_map_variant_to_sku_reads_ozon_variants_shape() {
-        let product = product_with();
         let v = json!({
             "sku": "2065026767",
             "name": "白色",
@@ -327,7 +285,7 @@ mod tests {
             "heightMm": 71.0,
         });
         // fb 尺寸均为 0，变体自有值应被采用
-        let sku = map_variant_to_sku(&v, &product, 0.0, 0.0, 0.0, TEST_RATE);
+        let sku = map_variant_to_sku(&v, 0.0, 0.0, 0.0);
         assert_eq!(
             sku.get("sku_name").and_then(|x| x.as_str()).unwrap(),
             "白色"
@@ -347,15 +305,14 @@ mod tests {
     }
 
     #[test]
-    fn test_map_variant_to_sku_falls_back_to_product_level() {
-        let product = product_with();
+    fn test_map_variant_to_sku_only_dimensions_fall_back() {
         let v = json!({ "sku": "1", "name": "无数据变体" });
-        // 无尺寸 → 回落 fb；fb 全 0 则保留 0（不编造）；无价格 → 回落 price_rub
-        let sku = map_variant_to_sku(&v, &product, 100.0, 100.0, 100.0, TEST_RATE);
-        assert_eq!(sku.get("price").and_then(|x| x.as_f64()).unwrap(), 1379.0);
+        // 无尺寸 → 回落 fb；fb 全 0 则保留 0（不编造）；无价格保留空值
+        let sku = map_variant_to_sku(&v, 100.0, 100.0, 100.0);
+        assert_eq!(sku.get("price").and_then(|x| x.as_f64()).unwrap(), 0.0);
         assert_eq!(
             sku.get("old_price").and_then(|x| x.as_f64()).unwrap(),
-            1307.0
+            0.0
         );
         assert_eq!(sku.get("weight_g").and_then(|x| x.as_f64()).unwrap(), 0.0);
         assert_eq!(
@@ -366,16 +323,15 @@ mod tests {
 
     #[test]
     fn test_map_variant_to_sku_snake_case_keys() {
-        let product = product_with();
         let v = json!({
             "sku": "2",
             "old_price": 2000.0,
             "weight_g": 150.0,
             "length_mm": 300.0,
         });
-        let sku = map_variant_to_sku(&v, &product, 0.0, 0.0, 0.0, TEST_RATE);
-        // 无 price → 回落 product price_rub 1379
-        assert_eq!(sku.get("price").and_then(|x| x.as_f64()).unwrap(), 1379.0);
+        let sku = map_variant_to_sku(&v, 0.0, 0.0, 0.0);
+        // 无售价时不借用主商品价格
+        assert_eq!(sku.get("price").and_then(|x| x.as_f64()).unwrap(), 0.0);
         assert_eq!(
             sku.get("old_price").and_then(|x| x.as_f64()).unwrap(),
             2000.0

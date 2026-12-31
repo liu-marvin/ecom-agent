@@ -941,7 +941,7 @@
   if (!freight_text) {
     try {
       const body = document.body.innerText || '';
-      if (/包邮/.test(body)) {
+      if (/(?:^|\n)\s*(?:1件)?包邮\s*(?:\n|$)/.test(body)) {
         freight_text = '包邮';
         debug.freight_strategy = 'body-包邮';
       }
@@ -1371,12 +1371,26 @@
   function extractSkus() {
     const skus = [];
     const seen = new Set();
-    const pushSku = (spec, price, moq) => {
+    const pushSku = (spec, price, moq, rowText = '', rawStock = null) => {
+      // 不用整页总库存推断某个颜色可售，不用阶梯最低价代替单件价。
+      const count = rowText.match(/库存\s*[:：]?\s*([\d,]+)|([\d,]+)\s*(?:件|台|个|套)?\s*可售/);
+      const stock = /缺货|售罄|无货|库存不足|已抢光|新人价|新人专享|首单|首购|券后|补贴价|限时价|活动价|会员价|老客价|拿样价|样品价|定金|[¥￥][\d,.\s]+[-~～至起]|[¥￥][\s\S]*[¥￥]/.test(rowText)
+        ? 0 : count ? Number((count[1] || count[2]).replace(/,/g,'')) : rawStock;
+      const min = rowText.match(/(\d+)\s*(?:个|件|套|台|箱)?\s*(?:起批|起订)/);
+      if (min) moq = Math.max(moq || 0, Number(min[1]));
       if (!spec || !(price > 0)) return;
       const key = spec + '|' + price;
-      if (seen.has(key)) return;
+      if (seen.has(key)) {
+        // 冲突时不让另一份重复 DOM 的库存覆盖缺货标记。
+        const prev = skus.find(s => s.spec === spec.trim() && s.price === price);
+        if (prev) {
+          prev.moq = Math.max(prev.moq, moq || 0);
+          if (stock === 0 || prev.stock == null) prev.stock = stock;
+        }
+        return;
+      }
       seen.add(key);
-      skus.push({ spec: spec.trim(), price: price, moq: moq || 0 });
+      skus.push({ spec: spec.trim(), price: price, moq: moq || 0, stock });
     };
     const priceRe = /[¥￥]\s*([\d,]+(?:\.\d{1,2})?)/;
 
@@ -1480,7 +1494,7 @@
           const moq = moqM
             ? parseInt(moqM[1] || moqM[2] || moqM[3] || moqM[4], 10)
             : 0;
-          pushSku(spec, price, moq);
+          pushSku(spec, price, moq, t);
         }
       } catch (e) { logError(e, 'sku-rows:' + sel); }
     }
@@ -1496,8 +1510,7 @@
         if (skuRoot) {
           const activeColor = (() => {
             const a =
-              skuRoot.querySelector('.sku-filter-button.active .label-name') ||
-              skuRoot.querySelector('.sku-filter-button .label-name');
+              skuRoot.querySelector('.sku-filter-button.active .label-name');
             return a ? (a.textContent || '').trim() : '';
           })();
           const items = Array.from(skuRoot.querySelectorAll('.expand-view-item'));
@@ -1523,7 +1536,7 @@
             if (!(price > 0)) continue;
             const fullSpec =
               activeColor && activeColor !== spec ? activeColor + '/' + spec : spec;
-            pushSku(fullSpec, price, 0);
+            pushSku(fullSpec, price, 0, joinElementTextSmart(item));
           }
           if (skus.length) debug.sku_strategy = 'sku-feature-item';
         }
@@ -1550,9 +1563,11 @@
             for (const item of arr) {
               if (typeof item !== 'object' || item === null) continue;
               const spec = item.specValue || item.spec || item.name || item.skuName || item.skuNameStr || '';
-              const price = item.price || (item.priceRanges && item.priceRanges[0] && (item.priceRanges[0].max || item.priceRanges[0].min)) || 0;
+              const tiers = item.priceRanges;
+              if (tiers?.length) debug.unbound_tiers = true;
+              const price = tiers?.length ? 0 : (item.price || 0);
               const moq = item.minOrderQuantity || item.beginAmount || item.moq || 0;
-              if (spec && price > 0) pushSku(String(spec), Number(price), Number(moq) || 0);
+              if (spec && price > 0) pushSku(String(spec), Number(price), Number(moq) || 0, "", item.stock ?? item.canBookCount ?? null);
             }
           } catch (e) {}
           if (skus.length) break;
@@ -1563,7 +1578,41 @@
     return skus;
   }
 
+  // 商品起批门槛优先于单行，覆盖“台起批”等计量单位。
+  const minimums = [...fullBody.matchAll(/(\d+)\s*(?:台|件|个|套|只|双|箱)\s*(?:起批|起订)/g)];
+  if (minimums.length) moq_text += ' ' + minimums.map(m => m[0]).join(' ');
+  const unitAttributes = [...(document.body.innerText || "").matchAll(/(?:品牌|内存|商品类型|网络接口|电池容量|处理器|运行内存)\s*[:：]?\s*([^\n]{1,40})/g)]
+    .slice(0, 10).map(m => m[0].replace(/\s+/g, '')).join(' ');
   const skus = extractSkus();
+  // 仅检查当前报价区域，不把推荐商品或平台优惠券当作目标行价格。
+  const offerZone = fullBody.slice(Math.max(0, fullBody.search(/\d+\s*(?:台|件|个|套|只|双|箱)\s*(?:起批|起订)/) - 85))
+    .split(/立即下单|加采购车|商品评价/)[0].slice(0, 550);
+  // 懒加载或选择规格后，当前收货地址的运费优先于页面其他位置的包邮宣传。
+  // 顶部可能另有“商品评价”导航。按实际起批点往后定位物流，等待延迟报价。
+  function delivery() {
+    const live = (document.body.innerText || document.body.textContent || '').replace(/\s+/g, ' ');
+    const at = live.search(/\d+\s*(?:台|件|个|套|只|双|箱)\s*(?:起批|起订)/);
+    if (at < 0) return '';
+    return live.slice(at, at + 850).split(/立即下单|加采购车|商品评价|退货包运费/)[0];
+  }
+  const fee = /送至.{0,150}?运费\s*[¥￥]\s*(\d+(?:\.\d+)?)(起)?/;
+  if (!freight_text && /送至/.test(delivery()) && !fee.test(delivery())) {
+    await waitForField(() => fee.test(delivery()), 850, 100);
+  }
+  const zone = delivery();
+  const shipping = zone.match(fee);
+  if (shipping?.[2]) debug.freight_lower_bound = true;
+  if (skus.length === 1 && /^库存\s*\d+$/.test(skus[0].spec)) {
+    const model = fullBody.slice(Math.max(0, fullBody.search(/\d+件起批/)), fullBody.indexOf("立即下单")).match(/(?:订货号|规格)\s*[:：]\s*([^\s¥￥]{2,50})/);
+    if (model) skus[0].spec = model[1];
+  }
+  if (shipping) freight_text = '运费' + shipping[1] + '元';
+  debug.freight_missing = !freight_text;
+  const conditional = /新人价|新人专享价|首单价|首购价|券后价|限时价|会员价|老客价|拿样价|样品价|补贴价|活动价/.test(offerZone.replace(/\d+天老客价/g, ''));
+  if (conditional) {
+    debug.conditional_price = true;
+    for (const sku of skus) sku.stock = 0;
+  }
   debug.sku_count = skus.length;
   if (!debug.sku_strategy) debug.sku_strategy = skus.length ? 'sku-extracted' : '';
 
@@ -1653,8 +1702,9 @@
     image: image,
     images: images,
     description: description,
+    unit_attributes: unitAttributes,
     link: location.href,
-    price_text: price_text,
+    price_text: conditional || !skus.length && (debug.unbound_tiers || document.querySelector('.expand-view-item')) ? '' : price_text,
     monthly_sales_text: monthly_sales_text,
     stock_text: stock_text,
     moq_text: moq_text,

@@ -376,10 +376,43 @@ pub fn resolve_basis_rub(
     }
 }
 
+/// 忽略空值和非法报价，在面板与逐卖家报价中取实际最低价。
+pub fn lowest_quote(offers: &[FollowOffer], aggregate: f64) -> Option<f64> {
+    offers
+        .iter()
+        .map(|o| o.price)
+        .chain([aggregate])
+        .filter(|p| p.is_finite() && *p > 0.0)
+        .min_by(f64::total_cmp)
+}
+
+/// 原始跟卖报价独立保留；没有真实报价时不能用主商品价冒充。
+pub fn competitive_quote(offers: &[FollowOffer], aggregate: f64, listing: f64) -> Option<f64> {
+    let low = lowest_quote(offers, aggregate)?;
+    (listing.is_finite() && listing > 0.0).then_some(low.min(listing))
+}
+
+pub fn product_quote(product: &Value) -> Option<f64> {
+    competitive_quote(
+        &parse_offers(product.get("follow_offers_json")),
+        product["follow_lowest_price"].as_f64().unwrap_or_default(),
+        product["collection_price"].as_f64().unwrap_or_default(),
+    )
+}
+
+#[test]
+fn competitive_price_requires_quote_and_caps_at_listing() {
+    assert_eq!(competitive_quote(&[], 6430., 4094.), Some(4094.));
+    assert_eq!(competitive_quote(&[], 2060., 3000.), Some(2060.));
+    assert_eq!(competitive_quote(&[], 0., 3800.), None);
+    assert_eq!(competitive_quote(&[], 3800., 0.), None);
+}
+
+
 /// 按「核价方式」解析基准售价（卢布）。入库 / 实时核价 / 货源重算必须共用此函数，
 /// 否则同一个 `price_basis` 会在三条链路得到三个不同价格。
 ///
-/// - `collection_price` / `follow_lowest`：旧口径，直接取对应价格；
+/// - 采集价取主售价；跟卖要求两种价格均有效后取低；
 /// - 其余（p25 / p50 / mean / lowest 或空值）：走报价分布统计，无分布时回退平均天花板。
 pub fn resolve_basis_for(
     basis: &str,
@@ -392,11 +425,7 @@ pub fn resolve_basis_for(
     match basis.trim().to_lowercase().as_str() {
         "collection_price" => (collection_price_rub, stats(offers, filter)),
         "follow_lowest" => (
-            if follow_lowest_rub > 0.0 {
-                follow_lowest_rub
-            } else {
-                collection_price_rub
-            },
+            competitive_quote(offers, follow_lowest_rub, collection_price_rub).unwrap_or_default(),
             stats(offers, filter),
         ),
         _ => resolve_basis_rub(

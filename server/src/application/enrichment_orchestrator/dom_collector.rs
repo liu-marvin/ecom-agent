@@ -344,11 +344,8 @@ impl EnrichmentOrchestrator {
     ) {
         let sku = Self::product_sku(product_id).await;
         let script = if sku > 0 {
-            format!(
-                "try{{window.__OZON_SELLER_SKU__='{}';}}catch(e){{}}\n{}",
-                sku,
-                enrichment_probes::OZON_SELLER_OFFERS_JS
-            )
+            enrichment_probes::OZON_SELLER_OFFERS_JS
+                .replace("var sku = currentSku();", &format!("var sku = '{sku}';"))
         } else {
             enrichment_probes::OZON_SELLER_OFFERS_JS.to_string()
         };
