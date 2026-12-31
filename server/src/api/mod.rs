@@ -225,6 +225,10 @@ fn routes_drafts(router: Router) -> Router {
             get(handlers::drafts_export_xlsx),
         )
         .route(
+            "/api/listing-drafts/export-detail-xlsx",
+            get(handlers::drafts_export_detail_xlsx),
+        )
+        .route(
             "/api/listing-drafts/type-options",
             get(handlers::draft_type_options),
         )

@@ -26,7 +26,8 @@ fn sheet_xml(bytes: &[u8]) -> String {
 }
 
 fn sample_rows() -> Vec<Vec<CellValue>> {
-    let mut row = vec![CellValue::Empty; COLUMN_COUNT as usize];
+    let headers = parse_sheet1_headers(TEMPLATE_XLSX).expect("解析模板表头应成功");
+    let mut row = vec![CellValue::Empty; headers.len()];
     row[0] = CellValue::Number("1".to_string());
     row[1] = CellValue::Text("OF-001".to_string());
     row[2] = CellValue::Text("A&B <测试> \"引号\"".to_string());
@@ -142,7 +143,8 @@ fn inject_writes_numbers_inline_strings_and_escaping() {
 
 #[test]
 fn inject_supports_more_rows_than_template_placeholders() {
-    let row: Vec<CellValue> = (0..COLUMN_COUNT)
+    let headers = parse_sheet1_headers(TEMPLATE_XLSX).expect("解析模板表头应成功");
+    let row: Vec<CellValue> = (0..headers.len())
         .map(|i| {
             if i == 1 {
                 CellValue::Text("X".to_string())

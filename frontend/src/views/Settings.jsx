@@ -69,18 +69,6 @@ const EMPTY_SELECTION = {
   },
 };
 
-const EMPTY_OZON = {
-  has_session_cookie: false,
-  has_client_id: false,
-  has_api_key: false,
-  has_a1688_cookie: false,
-  has_maozi_credentials: false,
-  has_pdd_cookie: false,
-  pdd_cookie: '',
-  maozi_phone: '',
-  maozi_password: '',
-};
-
 /* ─── 图标 ─── */
 const Icon = ({ d, size = 18 }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none"
@@ -92,8 +80,7 @@ const ICONS = {
   brain: 'M12 2a7 7 0 0 1 7 7c0 2.38-1.19 4.47-3 5.74V17a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2v-2.26C6.19 13.47 5 11.38 5 9a7 7 0 0 1 7-7zM9 21h6M10 17v4M14 17v4',
   image: 'M21 19V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2zM8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM21 15l-5-5-4 4-3-3-6 6',
   cloud: 'M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z',
-  cookie: 'M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm-1 6a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3zm4 3a1 1 0 1 1 0 2 1 1 0 0 1 0-2zm-2 4a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3zm-3-7a1 1 0 1 1 0 2 1 1 0 0 1 0-2z',
-  lock: 'M5 11h14v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V11zM8 11V7a4 4 0 0 1 8 0v4',
+  catalog: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z',
   money: 'M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6',
   box: 'M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16zM3.27 6.96L12 12.01l8.73-5.05M12 22.08V12',
   browser: 'M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM2 10h20M7 15h.01M11 15h2',
@@ -154,40 +141,12 @@ const PricingAmountField = ({ label, hint, value, onChange }) => (
   </Field>
 );
 
-const PasswordInput = ({
-  value, onChange, placeholder, trackKey, configured = false,
-  showKey, onToggleShow, markDirty, changedRef,
-}) => {
-  // 后端不下发明文凭据：configured=true 时输入框恒为空，仅用占位提示「已配置」。
-  // 聚焦后直接输入即视为改动（markDirty），保存时才会覆盖。无需 onFocus 清空等技巧，
-  // 避免焦点抖动。
-  const isChanged = !!(changedRef && changedRef.current[trackKey]);
-  const ph = isChanged
-    ? (placeholder || '')
-    : (configured ? '● 已配置，点击此处重新输入' : (placeholder || ''));
-  return (
-    <div className="cfg-pwd-wrap">
-      <input
-        type={showKey ? 'text' : 'password'}
-        value={value ?? ''}
-        placeholder={ph}
-        onChange={e => { markDirty(trackKey); onChange(e.target.value); }}
-        className="cfg-input cfg-pwd-input"
-      />
-      <button type="button" className="cfg-eye-btn" onClick={onToggleShow}
-        title={showKey ? '隐藏' : '显示'}>
-        <Icon d={showKey ? ICONS.eyeOff : ICONS.eye} size={15} />
-      </button>
-    </div>
-  );
-};
-
 /* ─── 配置区段定义 ───
    将 AI/OSS 数据库存储配置与本地 config.json 配置整合到一个页面，
    通过 storage 字段区分保存位置与策略。 */
 const DB_SECTIONS = [
   { id: 'llm', label: 'LLM 智能服务', icon: 'brain', color: '#f59e0b',
-    desc: '标题/描述优化、选品分析；敏感字段加密存储到数据库' },
+    desc: '标题/描述优化、选品分析与视觉能力开关；敏感字段加密存储到数据库' },
   { id: 'imageProvider', label: 'AI 图片生成', icon: 'image', color: '#8b5cf6',
     desc: '商品图生成、翻译、替换背景；敏感字段加密存储到数据库' },
   { id: 'imageHost', label: '图床 / OSS', icon: 'cloud', color: '#06b6d4',
@@ -195,16 +154,14 @@ const DB_SECTIONS = [
 ];
 
 const LOCAL_SECTIONS = [
-  { id: 'ozon', label: 'Ozon 平台凭证', icon: 'cookie', color: '#06b6d4',
-    desc: '商城会话、Seller API、1688 货源 Cookie' },
-  { id: 'maozi', label: '毛子 ERP 登录', icon: 'lock', color: '#a855f7',
-    desc: '自动登录 ozon.maozierp.com' },
-  { id: 'pricing', label: '利润计算参数', icon: 'money', color: '#10b981',
-    desc: '提现手续费率等财务参数' },
-  { id: 'source', label: '货源采集', icon: 'box', color: '#f97316',
-    desc: '1688 按图搜索取前 N 条；拼多多独立开关、条数与自动登录账号' },
+  { id: 'catalog', label: '类目目录同步', icon: 'catalog', color: '#06b6d4',
+    desc: '手动同步 Ozon 类目树与属性至本地目录（Seller API 凭证请在「店铺管理」维护）' },
   { id: 'browser', label: '浏览器驱动', icon: 'browser', color: '#3b82f6',
-    desc: 'Electron 浏览器自动化方式' },
+    desc: 'EgoLite / Electron 浏览器自动化方式' },
+  { id: 'source', label: '货源采集', icon: 'box', color: '#f97316',
+    desc: '1688 / 拼多多采集条数、相关性阈值与毛子面板等待策略', wide: true },
+  { id: 'pricing', label: '利润计算与选品参数', icon: 'money', color: '#10b981',
+    desc: '固定成本、物流默认、费率、蓝海评分默认权重与导出模板', wide: true },
 ];
 
 export default function Settings() {
@@ -212,7 +169,7 @@ export default function Settings() {
 
   /* ─── 本地配置状态 ─── */
   const [cfg, setCfg] = useState({
-    ozon: EMPTY_OZON, browser: EMPTY_BROWSER,
+    browser: EMPTY_BROWSER,
     pricing: { ...EMPTY_PRICING },
     selection: { ...EMPTY_SELECTION, blue_ocean_weights: { ...EMPTY_SELECTION.blue_ocean_weights } },
     export: { xlsx_template_path: '' },
@@ -287,7 +244,6 @@ export default function Settings() {
     // 本地配置
     const c = await api.getConfig();
     setCfg({
-      ozon: c?.ozon || EMPTY_OZON,
       browser: { ...EMPTY_BROWSER, ...(c?.browser || {}) },
       pricing: { ...EMPTY_PRICING, ...(c?.pricing || {}) },
       selection: {
@@ -336,7 +292,6 @@ export default function Settings() {
   useEffect(() => { load(); }, [load]);
 
   /* ─── 本地字段 setter ─── */
-  const setOzon = (k, v) => setCfg(c => ({ ...c, ozon: { ...c.ozon, [k]: v } }));
   const setBrowser = (k, v) => setCfg(c => ({ ...c, browser: { ...c.browser, [k]: v } }));
   const setPricing = (k, v) => setCfg(c => ({ ...c, pricing: { ...c.pricing, [k]: v } }));
   const setPricingPatch = (patch) => setCfg(c => ({ ...c, pricing: { ...c.pricing, ...patch } }));
@@ -358,8 +313,9 @@ export default function Settings() {
   async function saveAll() {
     setSaving(true);
     const ch = changed.current;
+    // 不下发 ozon 段：避免覆盖或清空 config.json 中已有的历史凭据。
     const payload = {
-      ozon: {}, browser: {},
+      browser: {},
       // 必须整体下发 pricing：早期只提交 withdrawal_fee_rate 会抹掉其余全局成本快照
       pricing: {
         withdrawal_fee_rate: Number(cfg.pricing?.withdrawal_fee_rate ?? 0),
@@ -393,15 +349,6 @@ export default function Settings() {
         },
       },
     };
-    payload.ozon.session_cookie = ch.session_cookie ? cfg.ozon.session_cookie : '';
-    payload.ozon.client_id = ch.client_id ? cfg.ozon.client_id : '';
-    payload.ozon.api_key = ch.seller_api_key ? cfg.ozon.api_key : '';
-    payload.ozon.a1688_cookie = ch.a1688_cookie ? cfg.ozon.a1688_cookie : '';
-    payload.ozon.maozi_phone = ch.maozi_phone ? cfg.ozon.maozi_phone : '';
-    payload.ozon.maozi_password = ch.maozi_password ? cfg.ozon.maozi_password : '';
-    // 拼多多 Cookie：与 1688 同源，基于 Cookie 鉴权（无需账号密码 / 短信验证码）。
-    // 未改动时**不下发**该键，避免空串把已保存的 cookie 抹掉。
-    if (ch.pdd_cookie) payload.ozon.pdd_cookie = cfg.ozon.pdd_cookie || '';
     // 采集引擎切换即时生效：driver 与其它 egolite_* 均为非敏感项，整体下发。
     payload.browser.driver = cfg.browser?.driver === 'egolite' ? 'egolite' : 'electron';
     payload.browser.egolite_profile_id = cfg.browser?.egolite_profile_id || '';
@@ -446,10 +393,6 @@ export default function Settings() {
    * 会跳过前 20 个类目且只覆盖部分，导致「目标类目不在候选集」。
    */
   async function syncCatalog(source, withAttributes = true, reset = false) {
-    if (source === 'seller_api' && (changed.current.client_id || changed.current.seller_api_key)) {
-      toast('Client-Id / Api-Key 有未保存的改动，请先保存本地配置再同步');
-      return;
-    }
     if (source === 'seller_cookie' && cfg?.browser?.driver !== 'egolite') {
       toast('Cookie 同步需使用 EgoLite 引擎且已登录卖家后台，请先在「采集引擎」切换');
       return;
@@ -494,16 +437,17 @@ export default function Settings() {
   }
 
   /* ─── 保存数据库存储配置 ─── */
-  const saveDbConfig = async (key, value) => {
+  const saveDbConfig = async (key, value, { silent = false } = {}) => {
     setDbSaving((s) => ({ ...s, [key]: true }));
     try {
       const res = await api.setAppConfig(key, value, true);
       if (res?.ok) {
-        toast(`${key} 已保存到数据库`);
+        if (!silent) toast(`${key} 已保存到数据库`);
         setDbDirty((d) => ({ ...d, [key]: false }));
-      } else {
-        toast('保存失败：' + (res?.error || '未知错误'));
+        return true;
       }
+      toast('保存失败：' + (res?.error || '未知错误'));
+      return false;
     } finally {
       setDbSaving((s) => ({ ...s, [key]: false }));
     }
@@ -517,9 +461,18 @@ export default function Settings() {
     }));
     setDbDirty((d) => ({ ...d, ai: true }));
   };
-  const saveAiFlags = async () => {
-    // 只覆盖 flags，保留 ai 段其它键（text/image 等三路配置）。
-    await saveDbConfig('ai', { ...aiCfg, flags: { ...DEFAULT_AI_FLAGS, ...(aiCfg.flags || {}) } });
+  /* 合并保存：同一张 LLM 卡片内一次性保存模型配置与 AI 能力开关 */
+  const saveLlmCard = async () => {
+    const tasks = [];
+    if (dbDirty.llm) tasks.push(saveDbConfig('llm', llm, { silent: true }));
+    if (dbDirty.ai) {
+      tasks.push(saveDbConfig('ai', { ...aiCfg, flags: { ...DEFAULT_AI_FLAGS, ...(aiCfg.flags || {}) } }, { silent: true }));
+    }
+    if (tasks.length === 0) return;
+    const results = await Promise.all(tasks);
+    if (results.every(Boolean)) {
+      toast('LLM 与 AI 能力配置已保存到数据库');
+    }
   };
   const handleToggleLlmEnabled = async () => {
     if (dbLoading || dbSaving.ai) return;
@@ -649,19 +602,9 @@ export default function Settings() {
             placeholder="deepseek-chat / gpt-4o-mini"
             onChange={(e) => { setLlm({ ...llm, model: e.target.value }); setDbDirty(d => ({ ...d, llm: true })); }} />
         </Field>
-        <Field label="图片模型（OpenAI 模式下生效）">
-          <input className="cfg-input" value={llm.image_model}
-            placeholder="dall-e-3"
-            onChange={(e) => { setLlm({ ...llm, image_model: e.target.value }); setDbDirty(d => ({ ...d, llm: true })); }} />
-        </Field>
-        <div className="cfg-card-actions">
-          <button className="cfg-btn cfg-btn-primary" onClick={() => saveDbConfig('llm', llm)} disabled={dbSaving.llm || !dbDirty.llm}>
-            {dbSaving.llm ? '保存中…' : <><Icon d={ICONS.save} size={14} /> 保存 LLM 配置</>}
-          </button>
-        </div>
-        {/* P4 新能力开关（默认关闭，开启后即时生效） */}
-        <div className="cfg-divider" style={{ marginTop: 16, marginBottom: 12 }} />
-        <Field label="视觉卖点分析 / 卖点图" hint="开启后可在商品编辑页使用「视觉分析 / 俄语卖点图 / 批量改图」。会产生多模态与生图计费，请确认模型额度。">
+        {/* P4 新能力开关（与 LLM 模型配置合并在同一卡片操作区保存） */}
+        <div className="cfg-divider" style={{ marginTop: 14, marginBottom: 12 }} />
+        <Field label="视觉与卖点图开关" hint="开启后可在商品编辑页使用「视觉分析 / 俄语卖点图 / 批量改图」；会产生多模态与生图计费，请确认模型额度。">
           <label className="cfg-check-row" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <input type="checkbox" checked={!!aiCfg.flags?.vision_enabled}
               onChange={() => toggleAiFlag('vision_enabled')} /> 启用视觉读图（vision_enabled）
@@ -672,8 +615,12 @@ export default function Settings() {
           </label>
         </Field>
         <div className="cfg-card-actions">
-          <button className="cfg-btn cfg-btn-primary" onClick={saveAiFlags} disabled={dbSaving.ai || !dbDirty.ai}>
-            {dbSaving.ai ? '保存中…' : <><Icon d={ICONS.save} size={14} /> 保存 AI 能力开关</>}
+          <button
+            className="cfg-btn cfg-btn-primary"
+            onClick={saveLlmCard}
+            disabled={(dbSaving.llm || dbSaving.ai) || (!dbDirty.llm && !dbDirty.ai)}
+          >
+            {(dbSaving.llm || dbSaving.ai) ? '保存中…' : <><Icon d={ICONS.save} size={14} /> 保存 LLM 配置</>}
           </button>
         </div>
       </div>
@@ -714,7 +661,7 @@ export default function Settings() {
             </button>
           </div>
         </Field>
-        <Field label="图片模型">
+        <Field label="图片模型" hint="统一用于图片生成/编辑；留空则沿用兼容回退配置">
           <input className="cfg-input" value={imageProvider.model}
             placeholder="dall-e-3"
             onChange={(e) => { setImageProvider({ ...imageProvider, model: e.target.value }); setDbDirty(d => ({ ...d, imageProvider: true })); }} />
@@ -776,7 +723,7 @@ export default function Settings() {
   const renderLocalCard = (section) => {
     const { id, label, icon, color, desc } = section;
 
-    if (id === 'ozon') return (
+    if (id === 'catalog') return (
       <div className="cfg-card" style={{ '--accent': color }}>
         <div className="cfg-card-head">
           <div className="cfg-card-title-row">
@@ -790,188 +737,82 @@ export default function Settings() {
           </div>
         </div>
 
-        {/* 子区块：商城 Cookie */}
-        <div className="cfg-sub">
-          <h4>商城会话 Cookie</h4>
-          <p className="cfg-sub-desc">
-            采集 Ozon 商品用。匿名请求会被反爬拦截（403），请粘贴浏览器里 ozon.ru 的 Cookie。
-          </p>
-          <PasswordInput
-            value={cfg.ozon.session_cookie}
-            onChange={v => setOzon('session_cookie', v)}
-            placeholder="粘贴 ozon.ru Cookie"
-            trackKey="session_cookie"
-            configured={cfg.ozon.has_session_cookie}
-            showKey={showKey}
-            onToggleShow={() => setShowKey(s => !s)}
-            markDirty={markDirty}
-            changedRef={changed}
-          />
+        {/* 类目目录统一同步（两源写同一张表） */}
+        <p className="cfg-sub-desc">
+          两个数据源写入<strong>同一张本地表</strong>，存储结构完全一致，仅数据来源不同。
+          编辑页的「手动选择类目」「匹配俄语类目」「AI 推荐类目」「属性库映射」全部读这张表。
+          同步只在点击下方按钮时执行，每次都<strong>从 0 开始全量抓取</strong>。
+        </p>
+        <div className="cfg-status-bar">
+          <span className="cfg-status-label">本地目录</span>
+          <span className="cfg-status-value">
+            {catalogStat?.ok
+              ? `${catalogStat.stats?.rows ?? 0} 行 / ${catalogStat.stats?.leaves ?? 0} 可选类目 / ` +
+                `${catalogStat.stats?.covered ?? 0} 已抓属性 / 共 ${catalogStat.stats?.attributes ?? 0} 属性`
+              : '未同步'}
+          </span>
         </div>
-
-        {/* 子区块：Seller API */}
-        <div className="cfg-sub">
-          <h4>Seller API 凭证</h4>
-          <p className="cfg-sub-desc">
-            按类目 ID 实时查佣金率。在 Ozon Seller 后台 → 设置 → API 获取。不填则用 Excel 费率兜底。
-          </p>
-          <Field label="Client-ID">
-            <PasswordInput
-              value={cfg.ozon.client_id}
-              onChange={v => setOzon('client_id', v)}
-              placeholder="your-client-id"
-              trackKey="client_id"
-              configured={cfg.ozon.has_client_id}
-              showKey={showKey}
-              onToggleShow={() => setShowKey(s => !s)}
-              markDirty={markDirty}
-              changedRef={changed}
-            />
-          </Field>
-          <Field label="Api-Key">
-            <PasswordInput
-              value={cfg.ozon.api_key}
-              onChange={v => setOzon('api_key', v)}
-              placeholder="your-api-key"
-              trackKey="seller_api_key"
-              configured={cfg.ozon.has_api_key}
-              showKey={showKey}
-              onToggleShow={() => setShowKey(s => !s)}
-              markDirty={markDirty}
-              changedRef={changed}
-            />
-          </Field>
-        </div>
-
-        {/* 子区块：类目目录统一同步（两源写同一张表） */}
-        <div className="cfg-sub">
-          <h4>类目目录（类目 + 属性）</h4>
-          <p className="cfg-sub-desc">
-            两个数据源写入<strong>同一张本地表</strong>，存储结构完全一致，仅数据来源不同。
-            编辑页的「手动选择类目」「匹配俄语类目」「AI 推荐类目」「属性库映射」全部读这张表。
-            同步只在点击下方按钮时执行，无后台自动同步。
-            <br />
-            每次同步都<strong>从 0 开始全量抓取</strong>（不跳过前 N 个类目、不限制数量）。
-          </p>
+        {catalogStat?.stats?.by_source?.length > 0 && (
           <div className="cfg-status-bar">
-            <span className="cfg-status-label">本地目录</span>
+            <span className="cfg-status-label">数据来源</span>
             <span className="cfg-status-value">
-              {catalogStat?.ok
-                ? `${catalogStat.stats?.rows ?? 0} 行 / ${catalogStat.stats?.leaves ?? 0} 可选类目 / ` +
-                  `${catalogStat.stats?.covered ?? 0} 已抓属性 / 共 ${catalogStat.stats?.attributes ?? 0} 属性`
-                : '未同步'}
+              {catalogStat.stats.by_source
+                .map((s) => `${s.source === 'seller_api' ? 'Seller API' : s.source === 'seller_cookie' ? 'Cookie' : s.source} ${s.rows} 行`)
+                .join(' / ')}
             </span>
           </div>
-          {catalogStat?.stats?.by_source?.length > 0 && (
-            <div className="cfg-status-bar">
-              <span className="cfg-status-label">数据来源</span>
-              <span className="cfg-status-value">
-                {catalogStat.stats.by_source
-                  .map((s) => `${s.source === 'seller_api' ? 'Seller API' : s.source === 'seller_cookie' ? 'Cookie' : s.source} ${s.rows} 行`)
-                  .join(' / ')}
-              </span>
-            </div>
-          )}
-          {catalogStat?.state?.last_error ? (
-            <p className="cfg-sub-desc" style={{ color: 'var(--danger, #c0392b)' }}>
-              上次同步失败：{catalogStat.state.last_error}
-            </p>
-          ) : null}
-
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
-            <button
-              className="btn"
-              onClick={() => syncCatalog('seller_api', true)}
-              disabled={catSyncing}
-              title="用上方已保存的 Client-Id / Api-Key 全量拉取类目树与属性"
-            >
-              <Icon d={ICONS.box} size={14} /> {catSyncing ? '同步中…' : 'Seller API 全量同步'}
-            </button>
-            <button
-              className="btn"
-              onClick={() => syncCatalog('seller_cookie', true)}
-              disabled={catSyncing}
-              title="需先在「采集引擎」切换为 EgoLite 并登录卖家后台"
-            >
-              <Icon d={ICONS.box} size={14} /> {catSyncing ? '同步中…' : 'Cookie 全量同步'}
-            </button>
-            <button
-              className="btn"
-              onClick={() => syncCatalog('seller_api', false)}
-              disabled={catSyncing}
-              title="只同步类目树，不抓属性（快速修复类目名）"
-            >
-              <Icon d={ICONS.box} size={14} /> 仅同步类目树
-            </button>
-          </div>
-
-          {/* 从 0 彻底重建：数据不同步时用，会清空本地目录 */}
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
-            <button
-              className="btn"
-              onClick={() => syncCatalog('seller_api', true, true)}
-              disabled={catSyncing}
-              title="先清空本地目录，再从 Ozon 完整重新获取全部类目与属性（不可撤销）"
-            >
-              <Icon d={ICONS.box} size={14} /> {catSyncing ? '同步中…' : 'Seller API 从 0 重抓'}
-            </button>
-            <button
-              className="btn"
-              onClick={() => syncCatalog('seller_cookie', true, true)}
-              disabled={catSyncing}
-              title="先清空本地目录，再用 Cookie 从卖家后台完整重新获取（不可撤销）"
-            >
-              <Icon d={ICONS.box} size={14} /> {catSyncing ? '同步中…' : 'Cookie 从 0 重抓'}
-            </button>
-          </div>
-          <p className="cfg-sub-desc" style={{ marginTop: 6 }}>
-            「从 0 重抓」会先清空本地目录再完整重新获取，用于类目与属性数据不同步时彻底重建。
-            全量抓取耗时较长（每批 20 个类目），期间请勿关闭服务。
+        )}
+        {catalogStat?.state?.last_error ? (
+          <p className="cfg-sub-desc" style={{ color: 'var(--danger, #c0392b)', marginTop: 8 }}>
+            上次同步失败：{catalogStat.state.last_error}
           </p>
-        </div>
-      </div>
-    );
+        ) : null}
 
-    if (id === 'maozi') return (
-      <div className="cfg-card" style={{ '--accent': color }}>
-        <div className="cfg-card-head">
-          <div className="cfg-card-title-row">
-            <span className="cfg-icon-wrap" style={{ background: color + '18', color }}>
-              <Icon d={ICONS[icon]} />
-            </span>
-            <div>
-              <h3>{label}</h3>
-              <p>{desc}</p>
-            </div>
-          </div>
-          <StatusDot ok={cfg.ozon.has_maozi_credentials} />
+        <div className="cfg-inline-actions">
+          <button
+            className="btn"
+            onClick={() => syncCatalog('seller_api', true)}
+            disabled={catSyncing}
+            title="使用「店铺管理」中已保存的 Client-Id / Api-Key 全量拉取类目树与属性"
+          >
+            <Icon d={ICONS.box} size={14} /> {catSyncing ? '同步中…' : 'Seller API 全量同步'}
+          </button>
+          <button
+            className="btn"
+            onClick={() => syncCatalog('seller_cookie', true)}
+            disabled={catSyncing}
+            title="需先在「采集引擎」切换为 EgoLite 并登录卖家后台"
+          >
+            <Icon d={ICONS.box} size={14} /> {catSyncing ? '同步中…' : 'Cookie 全量同步'}
+          </button>
+          <button
+            className="btn"
+            onClick={() => syncCatalog('seller_api', false)}
+            disabled={catSyncing}
+            title="只同步类目树，不抓属性（快速修复类目名）"
+          >
+            <Icon d={ICONS.box} size={14} /> 仅同步类目树
+          </button>
+          <button
+            className="btn"
+            onClick={() => syncCatalog('seller_api', true, true)}
+            disabled={catSyncing}
+            title="先清空本地目录，再从 Ozon 完整重新获取全部类目与属性（不可撤销）"
+          >
+            <Icon d={ICONS.box} size={14} /> {catSyncing ? '同步中…' : 'Seller API 从 0 重抓'}
+          </button>
+          <button
+            className="btn"
+            onClick={() => syncCatalog('seller_cookie', true, true)}
+            disabled={catSyncing}
+            title="先清空本地目录，再用 Cookie 从卖家后台完整重新获取（不可撤销）"
+          >
+            <Icon d={ICONS.box} size={14} /> {catSyncing ? '同步中…' : 'Cookie 从 0 重抓'}
+          </button>
         </div>
-        <Field label="手机号">
-          <PasswordInput
-            value={cfg.ozon.maozi_phone}
-            onChange={v => setOzon('maozi_phone', v)}
-            placeholder="your-phone"
-            trackKey="maozi_phone"
-            configured={cfg.ozon.has_maozi_credentials}
-            showKey={showKey}
-            onToggleShow={() => setShowKey(s => !s)}
-            markDirty={markDirty}
-            changedRef={changed}
-          />
-        </Field>
-        <Field label="密码">
-          <PasswordInput
-            value={cfg.ozon.maozi_password}
-            onChange={v => setOzon('maozi_password', v)}
-            placeholder="your-password"
-            trackKey="maozi_password"
-            configured={cfg.ozon.has_maozi_credentials}
-            showKey={showKey}
-            onToggleShow={() => setShowKey(s => !s)}
-            markDirty={markDirty}
-            changedRef={changed}
-          />
-        </Field>
+        <p className="cfg-sub-desc" style={{ marginTop: 8, marginBottom: 0 }}>
+          「从 0 重抓」会先清空本地目录再完整重新获取，用于类目与属性数据不同步时彻底重建（每批 20 个类目，期间请勿关闭服务）。
+        </p>
       </div>
     );
 
@@ -981,11 +822,6 @@ export default function Settings() {
       const currentMethod = cfg.pricing?.default_shipping_method || '';
       const providerOptions = getProviderOptions(logisticsProviders, currentProvider);
       const methodState = getMethodOptions(logisticsProviders, currentProvider, currentMethod, { includeAuto: true });
-      const sub = (text) => (
-        <div style={{ fontWeight: 600, margin: '18px 0 6px', color: '#a1a1aa', fontSize: 12 }}>
-          {text}
-        </div>
-      );
       return (
         <div className="cfg-card" style={{ '--accent': color }}>
           <div className="cfg-card-head">
@@ -1000,136 +836,145 @@ export default function Settings() {
             </div>
           </div>
 
-          {sub('固定成本（人民币）')}
-          <PricingAmountField label="国内物流费" hint="发货至集运仓的国内段成本"
-            value={cfg.pricing?.default_domestic_logistics ?? 0}
-            onChange={v => setP('default_domestic_logistics', v)} />
-          <PricingAmountField label="货代费" hint="货代服务费"
-            value={cfg.pricing?.default_agent_fee ?? 0}
-            onChange={v => setP('default_agent_fee', v)} />
-          <PricingAmountField label="其他杂费" hint="其它一次性成本"
-            value={cfg.pricing?.default_other_fee ?? 0}
-            onChange={v => setP('default_other_fee', v)} />
-          <PricingAmountField label="包材费" hint="包装材料成本"
-            value={cfg.pricing?.default_packaging_fee ?? 0}
-            onChange={v => setP('default_packaging_fee', v)} />
+          <div className="cfg-sub-heading">固定成本（人民币）</div>
+          <div className="cfg-fields-grid cfg-fields-grid--4">
+            <PricingAmountField label="国内物流费" hint="发货至集运仓的国内段成本"
+              value={cfg.pricing?.default_domestic_logistics ?? 0}
+              onChange={v => setP('default_domestic_logistics', v)} />
+            <PricingAmountField label="货代费" hint="货代服务费"
+              value={cfg.pricing?.default_agent_fee ?? 0}
+              onChange={v => setP('default_agent_fee', v)} />
+            <PricingAmountField label="其他杂费" hint="其它一次性成本"
+              value={cfg.pricing?.default_other_fee ?? 0}
+              onChange={v => setP('default_other_fee', v)} />
+            <PricingAmountField label="包材费" hint="包装材料成本"
+              value={cfg.pricing?.default_packaging_fee ?? 0}
+              onChange={v => setP('default_packaging_fee', v)} />
+          </div>
 
-          {sub('物流默认')}
-          <Field label="默认物流商" hint="新建任务未指定时使用；数据来自「物流配置」">
-            <select
-              className="cfg-input cfg-select"
-              value={currentProvider}
-              disabled={logisticsLoading && providerOptions.length === 0}
-              onChange={(e) => {
-                const next = resolveLogisticsSelection(
-                  logisticsProviders,
-                  e.target.value,
-                  currentMethod,
-                  { preferAuto: true },
-                );
-                markDirty('default_logistics_provider');
-                markDirty('default_shipping_method');
-                setPricingPatch({
-                  default_logistics_provider: next.provider,
-                  default_shipping_method: next.method,
-                });
-              }}
-            >
-              <option value="">{logisticsLoading ? '加载物流商中…' : '不指定'}</option>
-              {providerOptions.map((opt) => (
-                <option key={opt.value} value={opt.value}>{opt.label}</option>
-              ))}
-            </select>
-            {logisticsError && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6, fontSize: 12, color: '#f87171' }}>
-                <span>物流商列表加载失败：{logisticsError}</span>
-                <button type="button" className="cfg-btn cfg-btn-ghost" onClick={loadLogisticsProviders}>
-                  重试
-                </button>
-              </div>
-            )}
-            {!logisticsLoading && !logisticsError && logisticsProviders.length === 0 && (
-              <div style={{ marginTop: 6, fontSize: 12, color: '#a1a1aa' }}>
-                暂无可用物流商，请先前往「物流配置」添加或同步物流数据
-              </div>
-            )}
-          </Field>
-          <Field label="默认运输方式" hint="随所选默认物流商联动；支持自动匹配时可选「自动匹配最优档位 (auto)」">
-            <select
-              className="cfg-input cfg-select"
-              value={methodState.disabled ? '' : currentMethod}
-              disabled={methodState.disabled}
-              onChange={(e) => setP('default_shipping_method', e.target.value)}
-            >
-              <option value="">{methodState.disabled ? '请先选择默认物流商' : '不指定'}</option>
-              {methodState.options.map((opt) => (
-                <option key={opt.value} value={opt.value}>{opt.label}</option>
-              ))}
-            </select>
-          </Field>
-
-          {sub('各项费率')}
-          <PricingPercentField label="提现手续费率" hint="按「售价 × 费率」比例扣减，0 表示不扣"
-            value={feePct}
-            onChange={v => setP('withdrawal_fee_rate', v)} />
-          <PricingPercentField label="支付处理费率" hint="买家付款时平台扣除的手续费"
-            value={Number(((cfg.pricing?.payment_processing_fee_rate ?? 0) * 100).toFixed(4))}
-            onChange={v => setP('payment_processing_fee_rate', v)} />
-          <PricingPercentField label="退货准备金率" hint="按成交价预留的退货风险准备金"
-            value={Number(((cfg.pricing?.default_return_reserve_rate ?? 0) * 100).toFixed(4))}
-            onChange={v => setP('default_return_reserve_rate', v)} />
-          <PricingPercentField label="汇损缓冲率" hint="汇率波动缓冲，按成交价比例预留"
-            value={Number(((cfg.pricing?.default_fx_buffer_rate ?? 0) * 100).toFixed(4))}
-            onChange={v => setP('default_fx_buffer_rate', v)} />
-          <PricingPercentField label="默认广告费率" hint="新建任务未指定时使用的广告费率"
-            value={Number(((cfg.pricing?.default_ad_fee_rate ?? 0.05) * 100).toFixed(4))}
-            onChange={v => setP('default_ad_fee_rate', v)} />
-          <PricingPercentField label="默认目标利润率" hint="仅作准入门槛参考，不参与定价计算"
-            value={Number(((cfg.pricing?.default_target_margin ?? 0.2) * 100).toFixed(4))}
-            onChange={v => setP('default_target_margin', v)} />
-          <PricingPercentField label="增值税率 (VAT)" hint="售价扣减口径；可用下方快捷预设一键切换"
-            value={Number(((cfg.pricing?.vat_rate ?? 0.1667) * 100).toFixed(4))}
-            onChange={v => setP('vat_rate', v)} />
-          <Field label="VAT 快捷预设" hint="仅写入 vat_rate，前端不做任何税额计算">
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <button type="button" className="cfg-btn cfg-btn-ghost"
-                onClick={() => setP('vat_rate', 0.1803)}>18.03% 进口 VAT</button>
-              <button type="button" className="cfg-btn cfg-btn-ghost"
-                onClick={() => setP('vat_rate', 0.1667)}>16.67% 旧 NDS</button>
-            </div>
-          </Field>
-
-          {sub('选品策略包')}
-          <Field label="策略包管理" hint="查看 / 导入 / 导出 / 克隆策略包；选择策略在新建任务页完成">
-            <button type="button" className="cfg-btn cfg-btn-ghost"
-              onClick={() => setPolicyModalOpen(true)}>管理策略包</button>
-          </Field>
-          {sub('蓝海评分默认权重')}
-          {[
-            ['demand', '需求热度'],
-            ['price_space', '价格空间'],
-            ['competition', '竞争健康'],
-            ['fulfillment', '履约友好'],
-            ['risk_health', '售后经营'],
-          ].map(([key, label]) => (
-            <Field key={key} label={label} hint="默认权重；实际评分以任务策略包为准">
-              <input className="cfg-input cfg-input-num" type="number" min="0" step="1"
-                value={cfg.selection?.blue_ocean_weights?.[key] ?? 0}
-                onChange={e => {
-                  markDirty(`weight_${key}`);
-                  const n = parseInt(e.target.value, 10);
-                  setWeight(key, Number.isNaN(n) || n < 0 ? 0 : n);
-                }} />
+          <div className="cfg-sub-heading">物流默认</div>
+          <div className="cfg-fields-grid cfg-fields-grid--2">
+            <Field label="默认物流商" hint="新建任务未指定时使用；数据来自「物流配置」">
+              <select
+                className="cfg-input cfg-select"
+                value={currentProvider}
+                disabled={logisticsLoading && providerOptions.length === 0}
+                onChange={(e) => {
+                  const next = resolveLogisticsSelection(
+                    logisticsProviders,
+                    e.target.value,
+                    currentMethod,
+                    { preferAuto: true },
+                  );
+                  markDirty('default_logistics_provider');
+                  markDirty('default_shipping_method');
+                  setPricingPatch({
+                    default_logistics_provider: next.provider,
+                    default_shipping_method: next.method,
+                  });
+                }}
+              >
+                <option value="">{logisticsLoading ? '加载物流商中…' : '不指定'}</option>
+                {providerOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
+              </select>
+              {logisticsError && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6, fontSize: 12, color: '#f87171' }}>
+                  <span>物流商列表加载失败：{logisticsError}</span>
+                  <button type="button" className="cfg-btn cfg-btn-ghost" onClick={loadLogisticsProviders}>
+                    重试
+                  </button>
+                </div>
+              )}
+              {!logisticsLoading && !logisticsError && logisticsProviders.length === 0 && (
+                <div style={{ marginTop: 6, fontSize: 12, color: '#a1a1aa' }}>
+                  暂无可用物流商，请先前往「物流配置」添加或同步物流数据
+                </div>
+              )}
             </Field>
-          ))}
+            <Field label="默认运输方式" hint="随所选物流商联动；支持时可选 auto 自动匹配">
+              <select
+                className="cfg-input cfg-select"
+                value={methodState.disabled ? '' : currentMethod}
+                disabled={methodState.disabled}
+                onChange={(e) => setP('default_shipping_method', e.target.value)}
+              >
+                <option value="">{methodState.disabled ? '请先选择默认物流商' : '不指定'}</option>
+                {methodState.options.map((opt) => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
+              </select>
+            </Field>
+          </div>
 
-          <Field label="Excel 导出模板路径" hint="自定义 Ozon 官方 .xlsx 模板的文件名（放在 data 目录）；留空使用内置 22 家居类目模板。切换后「类型*」下拉自动从模板解析">
-            <input className="cfg-input cfg-mono"
-              value={cfg.export?.xlsx_template_path || ''}
-              placeholder="留空=内置模板，如 ozon_3c_template.xlsx"
-              onChange={e => { markDirty('xlsx_template_path'); setExport('xlsx_template_path', e.target.value); }}
-            />
-          </Field>
+          <div className="cfg-sub-heading">各项费率</div>
+          <div className="cfg-fields-grid cfg-fields-grid--4">
+            <PricingPercentField label="提现手续费率" hint="按「售价 × 费率」比例扣减，0 表示不扣"
+              value={feePct}
+              onChange={v => setP('withdrawal_fee_rate', v)} />
+            <PricingPercentField label="支付处理费率" hint="买家付款时平台扣除的手续费"
+              value={Number(((cfg.pricing?.payment_processing_fee_rate ?? 0) * 100).toFixed(4))}
+              onChange={v => setP('payment_processing_fee_rate', v)} />
+            <PricingPercentField label="退货准备金率" hint="按成交价预留的退货风险准备金"
+              value={Number(((cfg.pricing?.default_return_reserve_rate ?? 0) * 100).toFixed(4))}
+              onChange={v => setP('default_return_reserve_rate', v)} />
+            <PricingPercentField label="汇损缓冲率" hint="汇率波动缓冲，按成交价比例预留"
+              value={Number(((cfg.pricing?.default_fx_buffer_rate ?? 0) * 100).toFixed(4))}
+              onChange={v => setP('default_fx_buffer_rate', v)} />
+            <PricingPercentField label="默认广告费率" hint="新建任务未指定时使用的广告费率"
+              value={Number(((cfg.pricing?.default_ad_fee_rate ?? 0.05) * 100).toFixed(4))}
+              onChange={v => setP('default_ad_fee_rate', v)} />
+            <PricingPercentField label="默认目标利润率" hint="仅作准入门槛参考，不参与定价计算"
+              value={Number(((cfg.pricing?.default_target_margin ?? 0.2) * 100).toFixed(4))}
+              onChange={v => setP('default_target_margin', v)} />
+            <PricingPercentField label="增值税率 (VAT)" hint="售价扣减口径；可用下方预设一键切换"
+              value={Number(((cfg.pricing?.vat_rate ?? 0.1667) * 100).toFixed(4))}
+              onChange={v => setP('vat_rate', v)} />
+          </div>
+          <div className="cfg-vat-row">
+            <span className="cfg-vat-row-label">VAT 快捷预设（仅写入 vat_rate）：</span>
+            <button type="button" className="cfg-btn cfg-btn-ghost"
+              onClick={() => setP('vat_rate', 0.1803)}>18.03% 进口 VAT</button>
+            <button type="button" className="cfg-btn cfg-btn-ghost"
+              onClick={() => setP('vat_rate', 0.1667)}>16.67% 旧 NDS</button>
+          </div>
+
+          <div className="cfg-sub-heading">蓝海评分默认权重</div>
+          <div className="cfg-fields-grid cfg-fields-grid--5">
+            {[
+              ['demand', '需求热度'],
+              ['price_space', '价格空间'],
+              ['competition', '竞争健康'],
+              ['fulfillment', '履约友好'],
+              ['risk_health', '售后经营'],
+            ].map(([key, weightLabel]) => (
+              <Field key={key} label={weightLabel} hint="默认权重，以策略包为准">
+                <input className="cfg-input cfg-input-num" type="number" min="0" step="1"
+                  value={cfg.selection?.blue_ocean_weights?.[key] ?? 0}
+                  onChange={e => {
+                    markDirty(`weight_${key}`);
+                    const n = parseInt(e.target.value, 10);
+                    setWeight(key, Number.isNaN(n) || n < 0 ? 0 : n);
+                  }} />
+              </Field>
+            ))}
+          </div>
+
+          <div className="cfg-sub-heading">策略包与导出模板</div>
+          <div className="cfg-fields-grid cfg-fields-grid--2">
+            <Field label="选品策略包" hint="查看 / 导入 / 导出 / 克隆策略包；选择策略在新建任务页完成">
+              <button type="button" className="cfg-btn cfg-btn-ghost"
+                onClick={() => setPolicyModalOpen(true)}>管理策略包</button>
+            </Field>
+            <Field label="Excel 导出模板路径" hint="data 目录下的自定义 Ozon .xlsx 模板文件名；留空使用内置 22 家居类目模板">
+              <input className="cfg-input cfg-mono"
+                value={cfg.export?.xlsx_template_path || ''}
+                placeholder="留空=内置模板，如 ozon_3c_template.xlsx"
+                onChange={e => { markDirty('xlsx_template_path'); setExport('xlsx_template_path', e.target.value); }}
+              />
+            </Field>
+          </div>
         </div>
       );
     }
@@ -1147,31 +992,48 @@ export default function Settings() {
             </div>
           </div>
         </div>
-        <Field label="采集条数 (Top X)" hint="最终入库的合格货源条数；相关性不合格的候选会被丢弃，不占名额">
-          <div className="cfg-input-group">
-            <input className="cfg-input cfg-input-num" type="number" min="1" step="1"
-              value={cfg.source?.top_x ?? 1}
-              onChange={e => {
-                const n = parseInt(e.target.value, 10);
-                markDirty('top_x');
-                setSource('top_x', isNaN(n) || n < 1 ? 1 : n);
-              }} />
-            <span className="cfg-input-suffix">条</span>
-          </div>
-        </Field>
 
-        <Field label="召回候选倍率" hint={`实际抓取 Top X × 倍率 条详情，过滤后取前 Top X 条入库；越大越全但越慢，默认 3`}>
-          <div className="cfg-input-group">
-            <input className="cfg-input cfg-input-num" type="number" min="1" max="10" step="1"
-              value={cfg.source?.candidate_multiplier ?? 3}
-              onChange={e => {
-                const n = parseInt(e.target.value, 10);
-                markDirty('candidate_multiplier');
-                setSource('candidate_multiplier', isNaN(n) || n < 1 ? 1 : Math.min(n, 10));
-              }} />
-            <span className="cfg-input-suffix">倍</span>
-          </div>
-        </Field>
+        <div className="cfg-sub-heading">1688 召回与相关性</div>
+        <div className="cfg-fields-grid cfg-fields-grid--3">
+          <Field label="采集条数 (Top X)" hint="最终入库的合格货源条数；不合格候选不占名额">
+            <div className="cfg-input-group">
+              <input className="cfg-input cfg-input-num" type="number" min="1" step="1"
+                value={cfg.source?.top_x ?? 1}
+                onChange={e => {
+                  const n = parseInt(e.target.value, 10);
+                  markDirty('top_x');
+                  setSource('top_x', isNaN(n) || n < 1 ? 1 : n);
+                }} />
+              <span className="cfg-input-suffix">条</span>
+            </div>
+          </Field>
+
+          <Field label="召回候选倍率" hint="实际抓取 Top X × 倍率 条详情，默认 3">
+            <div className="cfg-input-group">
+              <input className="cfg-input cfg-input-num" type="number" min="1" max="10" step="1"
+                value={cfg.source?.candidate_multiplier ?? 3}
+                onChange={e => {
+                  const n = parseInt(e.target.value, 10);
+                  markDirty('candidate_multiplier');
+                  setSource('candidate_multiplier', isNaN(n) || n < 1 ? 1 : Math.min(n, 10));
+                }} />
+              <span className="cfg-input-suffix">倍</span>
+            </div>
+          </Field>
+
+          <Field label="货源价差倍数阈值" hint="货源价与 Ozon 价相差超过该倍数（双向）丢弃，默认 5">
+            <div className="cfg-input-group">
+              <input className="cfg-input cfg-input-num" type="number" min="1" max="50" step="1"
+                value={cfg.source?.relevance?.price_ratio_limit ?? 5}
+                onChange={e => {
+                  const n = parseFloat(e.target.value);
+                  markDirty('relevance_price_ratio');
+                  setRelevance('price_ratio_limit', isNaN(n) || n < 1 ? 5 : Math.min(n, 50));
+                }} />
+              <span className="cfg-input-suffix">倍</span>
+            </div>
+          </Field>
+        </div>
 
         <div className="cfg-subsection">
           <div className="cfg-subsection-head">毛子面板就绪等待</div>
@@ -1179,7 +1041,7 @@ export default function Settings() {
             <div>
               <div className="cfg-row-title">每屏等待面板全部就绪</div>
               <div className="cfg-row-hint">
-                开启后每一屏都等本屏所有 SKU 的毛子面板数据加载完成才进入采集判定；超时未就绪的按未加载处理，下一轮重采（不丢弃、不放行）
+                开启后每一屏都等本屏所有 SKU 的毛子面板数据加载完成才进入采集判定；超时未就绪的延后到下一轮重采
               </div>
             </div>
             <button
@@ -1196,133 +1058,77 @@ export default function Settings() {
             </button>
           </div>
 
-          <Field label="单屏等待超时" hint="每屏最多等待毫秒数，超时后未就绪 SKU 延后到下一轮重采；默认 10000">
-            <div className="cfg-input-group">
-              <input className="cfg-input cfg-input-num" type="number" min="1000" max="60000" step="500"
-                disabled={cfg.source?.maozi_wait_all === false}
-                value={cfg.source?.maozi_wait_all_timeout_ms ?? 10000}
-                onChange={e => {
-                  const n = parseInt(e.target.value, 10);
-                  markDirty('maozi_wait_all_timeout_ms');
-                  setSource('maozi_wait_all_timeout_ms', isNaN(n) ? 10000 : Math.min(60000, Math.max(1000, n)));
-                }} />
-              <span className="cfg-input-suffix">ms</span>
-            </div>
-          </Field>
+          <div className="cfg-fields-grid cfg-fields-grid--2">
+            <Field label="单屏等待超时" hint="每屏最多等待毫秒数，超时延后到下一轮重采；默认 10000">
+              <div className="cfg-input-group">
+                <input className="cfg-input cfg-input-num" type="number" min="1000" max="60000" step="500"
+                  disabled={cfg.source?.maozi_wait_all === false}
+                  value={cfg.source?.maozi_wait_all_timeout_ms ?? 10000}
+                  onChange={e => {
+                    const n = parseInt(e.target.value, 10);
+                    markDirty('maozi_wait_all_timeout_ms');
+                    setSource('maozi_wait_all_timeout_ms', isNaN(n) ? 10000 : Math.min(60000, Math.max(1000, n)));
+                  }} />
+                <span className="cfg-input-suffix">ms</span>
+              </div>
+            </Field>
 
-          <Field label="面板轮询间隔" hint="等待期间每次重新读取面板数据的间隔；默认 500ms">
-            <div className="cfg-input-group">
-              <input className="cfg-input cfg-input-num" type="number" min="100" max="5000" step="100"
-                disabled={cfg.source?.maozi_wait_all === false}
-                value={cfg.source?.maozi_wait_all_interval_ms ?? 500}
-                onChange={e => {
-                  const n = parseInt(e.target.value, 10);
-                  markDirty('maozi_wait_all_interval_ms');
-                  setSource('maozi_wait_all_interval_ms', isNaN(n) ? 500 : Math.min(5000, Math.max(100, n)));
-                }} />
-              <span className="cfg-input-suffix">ms</span>
-            </div>
-          </Field>
-        </div>
-
-        <Field label="货源价差倍数阈值" hint="货源价与 Ozon 商品价相差超过该倍数（双向）判为不相关并丢弃，默认 5">
-          <div className="cfg-input-group">
-            <input className="cfg-input cfg-input-num" type="number" min="1" max="50" step="1"
-              value={cfg.source?.relevance?.price_ratio_limit ?? 5}
-              onChange={e => {
-                const n = parseFloat(e.target.value);
-                markDirty('relevance_price_ratio');
-                setRelevance('price_ratio_limit', isNaN(n) || n < 1 ? 5 : Math.min(n, 50));
-              }} />
-            <span className="cfg-input-suffix">倍</span>
-          </div>
-        </Field>
-
-        {/* 子区块：1688 货源 Cookie（随 1688 货源采集逻辑归位到「货源采集」卡片） */}
-        <div className="cfg-sub">
-          <h4>1688 货源 Cookie</h4>
-          <p className="cfg-sub-desc">
-            1688 反爬极严，需登录态 Cookie。DevTools → Network → 任意请求 → Request Headers → Cookie。
-            采集 1688 货源时自动注入登录态，未配置则图搜会被拦截。
-          </p>
-          <textarea className="cfg-input cfg-textarea" rows={3}
-            value={changed.current.a1688_cookie ? cfg.ozon.a1688_cookie : ''}
-            placeholder={cfg.ozon.has_a1688_cookie && !changed.current.a1688_cookie ? '● 已配置，点击此处重新输入' : '粘贴 1688 Cookie'}
-            onChange={e => { markDirty('a1688_cookie'); setOzon('a1688_cookie', e.target.value); }}
-            onFocus={() => { if (!changed.current.a1688_cookie) setOzon('a1688_cookie', ''); }}
-          />
-          <div className="cfg-status-bar">
-            <span>登录方式</span>
-            <span className="cfg-status-value">
-              {cfg.ozon.has_a1688_cookie
-                ? '已配置 Cookie，采集时自动注入登录态'
-                : '未配置，1688 图搜将被禁用'}
-            </span>
+            <Field label="面板轮询间隔" hint="等待期间每次重新读取面板数据的间隔；默认 500ms">
+              <div className="cfg-input-group">
+                <input className="cfg-input cfg-input-num" type="number" min="100" max="5000" step="100"
+                  disabled={cfg.source?.maozi_wait_all === false}
+                  value={cfg.source?.maozi_wait_all_interval_ms ?? 500}
+                  onChange={e => {
+                    const n = parseInt(e.target.value, 10);
+                    markDirty('maozi_wait_all_interval_ms');
+                    setSource('maozi_wait_all_interval_ms', isNaN(n) ? 500 : Math.min(5000, Math.max(100, n)));
+                  }} />
+                <span className="cfg-input-suffix">ms</span>
+              </div>
+            </Field>
           </div>
         </div>
 
         <div className="cfg-subsection">
           <div className="cfg-subsection-head">拼多多货源采集</div>
-
-          <div className="cfg-row cfg-row-between">
-            <div>
-              <div className="cfg-row-title">启用拼多多采集</div>
-              <div className="cfg-row-hint">
-                关闭时完全不走拼多多链路；开启后与 1688 并行采集，两者互不干扰
+          <div className="cfg-fields-grid cfg-fields-grid--2" style={{ alignItems: 'center' }}>
+            <div className="cfg-row cfg-row-between" style={{ marginBottom: 0 }}>
+              <div>
+                <div className="cfg-row-title">启用拼多多采集</div>
+                <div className="cfg-row-hint">
+                  关闭时完全不走拼多多链路；开启后与 1688 并行采集
+                </div>
               </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={!!cfg.source?.pdd_enabled}
+                className={`cfg-switch ${cfg.source?.pdd_enabled ? 'on' : ''}`}
+                onClick={() => {
+                  markDirty('pdd_enabled');
+                  setSource('pdd_enabled', !cfg.source?.pdd_enabled);
+                }}
+              >
+                <span className="cfg-switch-knob" />
+              </button>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={!!cfg.source?.pdd_enabled}
-              className={`cfg-switch ${cfg.source?.pdd_enabled ? 'on' : ''}`}
-              onClick={() => {
-                markDirty('pdd_enabled');
-                setSource('pdd_enabled', !cfg.source?.pdd_enabled);
-              }}
+
+            <Field
+              label="拼多多采集条数 (Top X)"
+              hint={`独立于 1688 的 ${cfg.source?.top_x ?? 1} 条；按相似度取前 N 条，默认 1`}
             >
-              <span className="cfg-switch-knob" />
-            </button>
-          </div>
-
-          <Field
-            label="拼多多采集条数 (Top X)"
-            hint={`独立于 1688 的 ${cfg.source?.top_x ?? 1} 条；按相似度取前 N 条，默认 1`}
-          >
-            <div className="cfg-input-group">
-              <input className="cfg-input cfg-input-num" type="number" min="1" step="1"
-                disabled={!cfg.source?.pdd_enabled}
-                value={cfg.source?.pdd_top_x ?? 1}
-                onChange={e => {
-                  const n = parseInt(e.target.value, 10);
-                  markDirty('pdd_top_x');
-                  setSource('pdd_top_x', isNaN(n) || n < 1 ? 1 : n);
-                }} />
-              <span className="cfg-input-suffix">条</span>
-            </div>
-          </Field>
-
-          <div className="cfg-sub">
-            <h4>拼多多货源 Cookie</h4>
-            <p className="cfg-sub-desc">
-              拼多多反爬极严，图搜结果页需登录态。请粘贴浏览器里 pifa.pinduoduo.com 的 Cookie
-              （DevTools → Network → 任意请求 → Request Headers → Cookie）。与 1688 同源，基于
-              Cookie 鉴权，无需账号密码 / 短信验证码。
-            </p>
-            <textarea className="cfg-input cfg-textarea" rows={3}
-              value={changed.current.pdd_cookie ? cfg.ozon.pdd_cookie : ''}
-              placeholder={cfg.ozon.has_pdd_cookie && !changed.current.pdd_cookie ? '● 已配置，点击此处重新输入' : '粘贴拼多多批发站 Cookie'}
-              onChange={e => { markDirty('pdd_cookie'); setOzon('pdd_cookie', e.target.value); }}
-              onFocus={() => { if (!changed.current.pdd_cookie) setOzon('pdd_cookie', ''); }}
-            />
-            <div className="cfg-status-bar">
-              <span>登录方式</span>
-              <span className="cfg-status-value">
-                {cfg.ozon.has_pdd_cookie
-                  ? '已配置 Cookie，采集时自动注入登录态'
-                  : (cfg.source?.pdd_enabled ? '未配置，图搜将被禁用' : '未启用')}
-              </span>
-            </div>
+              <div className="cfg-input-group">
+                <input className="cfg-input cfg-input-num" type="number" min="1" step="1"
+                  disabled={!cfg.source?.pdd_enabled}
+                  value={cfg.source?.pdd_top_x ?? 1}
+                  onChange={e => {
+                    const n = parseInt(e.target.value, 10);
+                    markDirty('pdd_top_x');
+                    setSource('pdd_top_x', isNaN(n) || n < 1 ? 1 : n);
+                  }} />
+                <span className="cfg-input-suffix">条</span>
+              </div>
+            </Field>
           </div>
         </div>
       </div>
@@ -1419,9 +1225,8 @@ export default function Settings() {
           )}
         </div>
         {isEgoLite && (
-          <p className="cfg-hint" style={{ color: '#b45309', marginTop: 8 }}>
-            EgoLite 模式复用浏览器已登录态：<b>无需</b> Ozon 会话 Cookie、1688/拼多多 Cookie、毛子 ERP 账密；
-            但 <b>Seller API 的 Client-Id / Api-Key 仍需配置</b>（上架、库存下发等 API 调用无法由浏览器登录态替代）。
+          <p className="cfg-sub-desc" style={{ color: '#b45309', marginTop: 8, marginBottom: 0 }}>
+            EgoLite 模式复用浏览器已登录态；上架与库存下发所需的 Seller API 凭证请在「店铺管理」页维护。
           </p>
         )}
       </div>
@@ -1439,7 +1244,8 @@ export default function Settings() {
         <li><strong>数据库存储配置：</strong>LLM、AI 图片生成、图床等写入 SQLite <code>app_config</code> 表，随数据库迁移</li>
         <li><strong>敏感字段加密：</strong>API Key 等加密存储，避免明文落在 <code>config.json</code></li>
         <li><strong>从 config.json 迁移：</strong>把旧配置导入数据库，导入后可停用原文件</li>
-        <li><strong>本地配置文件：</strong>Ozon 凭证、浏览器路径、采集与计算参数等非敏感项保存在 <code>config.json</code>，修改后即时生效</li>
+        <li><strong>本地配置文件：</strong>浏览器驱动、采集与计算参数等非敏感项保存在 <code>config.json</code>，修改后即时生效</li>
+        <li><strong>店铺凭证管理：</strong>Ozon Seller API 的 Client-Id / Api-Key 统一在「店铺管理」页按店铺维护，类目同步与佣金查询自动复用</li>
         <li>AI 选品、标题俄文化由 LLM 完成，需配置可用 Key；未配置时相关接口返回真实错误提示，不伪造结果</li>
         <li>采集（Ozon / 1688 / 拼多多）与定价为本地真实计算，不依赖 LLM</li>
         <li>所有数据存储在本地 <code>data/app.db</code>，不上传云端</li>
@@ -1472,7 +1278,7 @@ export default function Settings() {
         <div className="empty">加载配置中…</div>
       ) : (
         <>
-          {/* AI / OSS 数据库存储配置 */}
+          {/* AI / OSS 数据库存储配置：宽屏左 LLM、右叠放图片生成与图床 */}
           <section className="cfg-section">
             <div className="cfg-section-title">
               <span className="cfg-section-marker" style={{ background: '#f59e0b' }} />
@@ -1481,16 +1287,18 @@ export default function Settings() {
                 <p>敏感字段将加密存储到数据库 app_config 表</p>
               </div>
             </div>
-            <div className="cfg-grid">
-              {DB_SECTIONS.map((s, i) => (
-                <div key={s.id} className="cfg-grid-item" style={{ animationDelay: `${i * 60}ms` }}>
-                  {renderDbCard(s)}
-                </div>
-              ))}
+            <div className="cfg-grid cfg-grid--stretch">
+              <div className="cfg-grid-item" style={{ animationDelay: '0ms' }}>
+                {renderDbCard(DB_SECTIONS[0])}
+              </div>
+              <div className="cfg-grid-item cfg-grid-stack" style={{ animationDelay: '60ms' }}>
+                {renderDbCard(DB_SECTIONS[1])}
+                {renderDbCard(DB_SECTIONS[2])}
+              </div>
             </div>
           </section>
 
-          {/* 本地服务配置 */}
+          {/* 本地服务配置：宽屏双列并排精简卡，全宽展开多字段卡 */}
           <section className="cfg-section">
             <div className="cfg-section-title">
               <span className="cfg-section-marker" style={{ background: '#3b82f6' }} />
@@ -1499,12 +1307,12 @@ export default function Settings() {
                 <p>保存到 config.json，修改后即时生效</p>
               </div>
             </div>
-            <div className="cfg-grid">
+            <div className="cfg-grid cfg-grid--stretch">
               {LOCAL_SECTIONS.map((s, i) => (
                 <div
                   key={s.id}
-                  className="cfg-grid-item"
-                  style={{ animationDelay: `${(DB_SECTIONS.length + i) * 60}ms` }}
+                  className={`cfg-grid-item ${s.wide ? 'cfg-grid-item--wide' : ''}`}
+                  style={{ animationDelay: `${(2 + i) * 60}ms` }}
                 >
                   {renderLocalCard(s)}
                 </div>

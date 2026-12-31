@@ -392,22 +392,14 @@ impl TextProvider for OpenAiCompatProvider {
             let model = &self.config.model;
             let registry = circuit_breaker_registry();
             if !registry.is_available(model) {
-                log::warn!(
-                    "[AI][circuit] 单模型 {} 已熔断，跳过本次调用",
-                    model
-                );
+                log::warn!("[AI][circuit] 单模型 {} 已熔断，跳过本次调用", model);
                 return Err(AiError::Config(format!("模型 {} 已熔断", model)));
             }
             let payload = self.build_chat_payload(&req);
             let result = self.chat_completions(payload).await;
-            let parsed = result.and_then(|data| {
-                extract_message_content(&data)
-                    .map(|content| (content, data))
-            });
-            registry.record_result(
-                model,
-                &parsed.as_ref().map(|_| ()).map_err(|e| e.clone()),
-            );
+            let parsed = result
+                .and_then(|data| extract_message_content(&data).map(|content| (content, data)));
+            registry.record_result(model, &parsed.as_ref().map(|_| ()).map_err(|e| e.clone()));
             let (content, data) = parsed?;
             return Ok(ChatResponse { content, raw: data });
         }
@@ -453,10 +445,7 @@ impl TextProvider for OpenAiCompatProvider {
             });
 
             // 记录熔断器结果
-            registry.record_result(
-                model,
-                &parsed.as_ref().map(|_| ()).map_err(|e| e.clone()),
-            );
+            registry.record_result(model, &parsed.as_ref().map(|_| ()).map_err(|e| e.clone()));
 
             match parsed {
                 Ok((content, data)) => {

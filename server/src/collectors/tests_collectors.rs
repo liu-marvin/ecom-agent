@@ -921,7 +921,10 @@ fn test_parse_maozi_panel_page_skips_placeholder_dashes() {
         }
     });
     let map = parse_maozi_panel_page(&raw);
-    assert!(map.is_empty(), "字段全是占位符 '--' 的面板不应被当成有效数据");
+    assert!(
+        map.is_empty(),
+        "字段全是占位符 '--' 的面板不应被当成有效数据"
+    );
 }
 
 /// apply_maozi_panel：Ozon 缺省字段用面板值回写（重量 g→kg，尺寸 mm→cm，类目/跟卖）。
@@ -999,7 +1002,9 @@ fn test_parse_maozi_panel_page_ignores_follow_offers_only_shell() {
         !map.contains_key(&2862304283),
         "仅含 follow_offers 而无任何毛子面板字段的条目必须忽略，防止误杀为 0 销量"
     );
-    let valid = map.get(&2862304284).expect("含真实面板字段的条目应正常解析");
+    let valid = map
+        .get(&2862304284)
+        .expect("含真实面板字段的条目应正常解析");
     assert_eq!(valid.monthly_sales, 42);
     assert_eq!(valid.follow_offers.len(), 1);
 }

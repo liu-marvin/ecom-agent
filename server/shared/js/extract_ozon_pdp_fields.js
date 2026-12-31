@@ -574,6 +574,82 @@
       } catch (e) {}
     }
 
+    // 变体价格：按主商品同一优先级读 data 里的字段，返回数值（未采到为 null）。
+    function variantPrice(obj, keys) {
+      if (!obj || typeof obj !== 'object') return null;
+      for (var i = 0; i < keys.length; i++) {
+        var raw = obj[keys[i]];
+        if (raw != null) {
+          var n = money(raw);
+          if (n != null) return n;
+        }
+      }
+      return null;
+    }
+
+    // 带单位字符串 → 克 / 毫米；纯数值按克 / 毫米处理。
+    function variantWeightG(v) {
+      if (v == null) return null;
+      var s = String(v).replace(/,/g, '.').toLowerCase();
+      var m = s.match(/(\d+(?:\.\d+)?)\s*(кг|kg|г|g)?/);
+      if (!m) return null;
+      var n = parseFloat(m[1]);
+      if (!isFinite(n) || n <= 0) return null;
+      if (m[2] === 'кг' || m[2] === 'kg') return Math.round(n * 1000);
+      return Math.round(n);
+    }
+
+    function variantLengthMm(v) {
+      if (v == null) return null;
+      var s = String(v).replace(/,/g, '.').toLowerCase();
+      var m = s.match(/(\d+(?:\.\d+)?)\s*(см|cm|мм|mm|м|m)?/);
+      if (!m) return null;
+      var n = parseFloat(m[1]);
+      if (!isFinite(n) || n <= 0) return null;
+      var u = m[2];
+      if (u === 'см' || u === 'cm') return Math.round(n * 10);
+      if (u === 'м' || u === 'm') return Math.round(n * 1000);
+      return Math.round(n);
+    }
+
+    // 变体规格：webAspects.data 可能直接带 weight/length/width/height，
+    // 或带 "12 x 15 x 11 см" 三维串与 "1.2 кг" 重量串；未下发返回 null，
+    // 由 Rust 侧逐子 SKU 页面补采兜底。
+    function variantSpecs(data, vr) {
+      var out = { weightG: null, lengthMm: null, widthMm: null, heightMm: null };
+      var sources = [data, vr];
+      for (var si = 0; si < sources.length; si++) {
+        var src = sources[si];
+        if (!src || typeof src !== 'object') continue;
+        var dim = src.dimensions || src.size || src['габариты'] || src['размер'];
+        if (dim && out.lengthMm == null) {
+          var dimText = String(dim);
+          var dm = dimText.match(/(\d+(?:[.,]\d+)?)\s*[x×х*]\s*(\d+(?:[.,]\d+)?)\s*[x×х*]\s*(\d+(?:[.,]\d+)?)/i);
+          var du = (dimText.match(/(см|cm|мм|mm|м|m)/i) || [''])[0];
+          if (dm) {
+            out.lengthMm = variantLengthMm(dm[1] + du);
+            out.widthMm = variantLengthMm(dm[2] + du);
+            out.heightMm = variantLengthMm(dm[3] + du);
+          }
+        }
+        if (out.weightG == null) {
+          out.weightG = variantWeightG(
+            firstNonEmpty(src.weightG, src.weight_g, src.weight, src['вес'], src['масса'])
+          );
+        }
+        if (out.lengthMm == null) {
+          out.lengthMm = variantLengthMm(firstNonEmpty(src.lengthMm, src.length_mm, src.length, src['длина']));
+        }
+        if (out.widthMm == null) {
+          out.widthMm = variantLengthMm(firstNonEmpty(src.widthMm, src.width_mm, src.width, src['ширина']));
+        }
+        if (out.heightMm == null) {
+          out.heightMm = variantLengthMm(firstNonEmpty(src.heightMm, src.height_mm, src.height, src['высота']));
+        }
+      }
+      return out;
+    }
+
     // ================= 10) 变体 =================
     // webAspects.aspects[]：每个维度含 aspectName + variants[]；
     // 同一 SKU 会横跨多个维度，需按 sku 去重并聚合 aspectValues。
@@ -603,8 +679,11 @@
             var vsku = String(vr.sku || (vr.data && vr.data.sku) || '').trim();
             if (!vsku) continue;
             var data = vr.data || {};
-            var vPrice = data.price != null ? money(data.price) : null;
-            var vOriginal = data.originalPrice != null ? money(data.originalPrice) : null;
+            var vBlack = variantPrice(data, ['price', 'blackPrice', 'marketingPrice']);
+            var vCard = variantPrice(data, ['cardPrice', 'greenPrice']);
+            var vOriginal = variantPrice(data, ['originalPrice', 'oldPrice', 'previousPrice', 'crossedPrice']);
+            var vPrice = vBlack != null ? vBlack : (data.price != null ? money(data.price) : null);
+            var specs = variantSpecs(data, vr);
             var vCover = String(data.coverImage || data.image || '').trim();
             if (vCover.indexOf('ir.ozone.ru') >= 0) vCover = vCover.replace(/\/wc\d+\//, '/wc1000/');
             var vText =
@@ -619,8 +698,16 @@
               variants.push({
                 sku: vsku,
                 name: String(data.title || '').trim(),
+                // 三价口径与用户确认一致：black=常规售价、card=实际售价(Ozon 卡价)、original=划线价。
+                // price 保留旧键名 = black，兼容既有前端/落库调用方。
                 price: vPrice,
+                blackPrice: vBlack,
+                cardPrice: vCard,
                 originalPrice: vOriginal,
+                weightG: specs.weightG,
+                lengthMm: specs.lengthMm,
+                widthMm: specs.widthMm,
+                heightMm: specs.heightMm,
                 coverImage: vCover,
                 images: [],
                 availability: vAvailability,

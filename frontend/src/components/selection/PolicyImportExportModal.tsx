@@ -6,6 +6,7 @@
  * 前端不做任何业务计算（ADR-0006 瘦前端红线）。
  */
 import { type DragEvent, useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   createSelectionPolicy,
   deleteSelectionPolicy,
@@ -19,6 +20,7 @@ import {
   type PolicyImportRequestDto,
   type SelectionPolicySummaryDto,
 } from '../../contracts/selection';
+import NewPolicyForm from './NewPolicyForm';
 
 export interface PolicyImportExportModalProps {
   open: boolean;
@@ -28,12 +30,15 @@ export interface PolicyImportExportModalProps {
   onChanged?: () => void;
 }
 
+type ModalTab = 'list' | 'import' | 'create';
+
 export default function PolicyImportExportModal({
   open,
   onClose,
   platform = 'ozon',
   onChanged,
 }: PolicyImportExportModalProps) {
+  const [activeTab, setActiveTab] = useState<ModalTab>('list');
   const [policies, setPolicies] = useState<SelectionPolicySummaryDto[]>([]);
   const [listLoading, setListLoading] = useState(false);
   const [listError, setListError] = useState('');
@@ -55,8 +60,17 @@ export default function PolicyImportExportModal({
       .finally(() => setListLoading(false));
   }, [platform]);
 
+  const handleCreated = useCallback(() => {
+    loadPolicies();
+    onChanged?.();
+    setActiveTab('list');
+  }, [loadPolicies, onChanged]);
+
   useEffect(() => {
-    if (open) loadPolicies();
+    if (open) {
+      loadPolicies();
+      setActiveTab('list');
+    }
   }, [open, loadPolicies]);
 
   useEffect(() => {
@@ -168,9 +182,14 @@ export default function PolicyImportExportModal({
 
   if (!open) return null;
 
-  return (
+  return createPortal(
     <div className="policy-modal-backdrop">
-      <div className="policy-modal" role="dialog" aria-modal="true" aria-label="策略包管理">
+      <div
+        className={`policy-modal ${activeTab === 'create' ? 'policy-modal--wide' : ''}`}
+        role="dialog"
+        aria-modal="true"
+        aria-label="策略包管理"
+      >
         <div className="policy-modal-head">
           <h3>策略包管理</h3>
           <button type="button" className="policy-modal-close" onClick={onClose} aria-label="关闭">
@@ -178,91 +197,129 @@ export default function PolicyImportExportModal({
           </button>
         </div>
 
+        <div className="policy-modal-tabs">
+          <button
+            type="button"
+            className={`policy-modal-tab ${activeTab === 'list' ? 'policy-modal-tab-active' : ''}`}
+            onClick={() => setActiveTab('list')}
+          >
+            策略列表
+          </button>
+          <button
+            type="button"
+            className={`policy-modal-tab ${activeTab === 'import' ? 'policy-modal-tab-active' : ''}`}
+            onClick={() => setActiveTab('import')}
+          >
+            导入 JSON
+          </button>
+          <button
+            type="button"
+            className={`policy-modal-tab ${activeTab === 'create' ? 'policy-modal-tab-active' : ''}`}
+            onClick={() => setActiveTab('create')}
+          >
+            新建策略包
+          </button>
+        </div>
+
         <div className="policy-modal-body">
-          <section className="policy-modal-section">
-            <h4>全部策略</h4>
-            {listLoading ? (
-              <p className="policy-modal-hint">加载中…</p>
-            ) : listError ? (
-              <p className="policy-modal-error" role="alert">
-                {listError}
-              </p>
-            ) : policies.length === 0 ? (
-              <p className="policy-modal-hint">暂无策略，请导入或克隆内置策略</p>
-            ) : (
-              <ul className="policy-modal-list">
-                {policies.map((item) => (
-                  <li key={item.policy_id} className="policy-modal-item">
-                    <div className="policy-modal-item-info">
-                      <strong>{item.name}</strong>
-                      <span className="policy-modal-item-id">{item.policy_id}</span>
-                      <span className="policy-modal-item-meta">
-                        {item.builtin ? '内置' : '自定义'} · {item.gates_count} 条门禁 ·{' '}
-                        {item.platform}
-                      </span>
-                    </div>
-                    <div className="policy-modal-item-actions">
-                      <button type="button" onClick={() => handleExport(item.policy_id)}>
-                        导出
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busyPolicyId !== ''}
-                        onClick={() => handleClone(item.policy_id)}
-                      >
-                        克隆
-                      </button>
-                      {!item.builtin ? (
+          {activeTab === 'list' && (
+            <section className="policy-modal-section">
+              <h4>全部策略</h4>
+              {listLoading ? (
+                <p className="policy-modal-hint">加载中…</p>
+              ) : listError ? (
+                <p className="policy-modal-error" role="alert">
+                  {listError}
+                </p>
+              ) : policies.length === 0 ? (
+                <p className="policy-modal-hint">暂无策略，请导入、克隆内置策略或新建策略包</p>
+              ) : (
+                <ul className="policy-modal-list">
+                  {policies.map((item) => (
+                    <li key={item.policy_id} className="policy-modal-item">
+                      <div className="policy-modal-item-info">
+                        <strong>{item.name}</strong>
+                        <span className="policy-modal-item-id">{item.policy_id}</span>
+                        <span className="policy-modal-item-meta">
+                          {item.builtin ? '内置' : '自定义'} · {item.gates_count} 条门禁 ·{' '}
+                          {item.platform}
+                        </span>
+                      </div>
+                      <div className="policy-modal-item-actions">
+                        <button type="button" onClick={() => handleExport(item.policy_id)}>
+                          导出
+                        </button>
                         <button
                           type="button"
                           disabled={busyPolicyId !== ''}
-                          onClick={() => handleDelete(item.policy_id)}
+                          onClick={() => handleClone(item.policy_id)}
                         >
-                          删除
+                          克隆
                         </button>
-                      ) : null}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-
-          <section className="policy-modal-section">
-            <h4>导入策略 JSON</h4>
-            <textarea
-              className="policy-modal-textarea"
-              value={importText}
-              placeholder="粘贴策略导出的 JSON，或将 .json 文件拖到此处"
-              rows={8}
-              onChange={(event) => setImportText(event.target.value)}
-              onDrop={handleDrop}
-              onDragOver={(event) => event.preventDefault()}
+                        {!item.builtin ? (
+                          <button
+                            type="button"
+                            className="policy-modal-btn-danger"
+                            disabled={busyPolicyId !== ''}
+                            onClick={() => handleDelete(item.policy_id)}
+                          >
+                            删除
+                          </button>
+                        ) : null}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
+          {activeTab === 'import' && (
+            <section className="policy-modal-section">
+              <h4>导入策略 JSON</h4>
+              <textarea
+                className="policy-modal-textarea"
+                value={importText}
+                placeholder="粘贴策略导出的 JSON，或将 .json 文件拖到此处"
+                rows={8}
+                onChange={(event) => setImportText(event.target.value)}
+                onDrop={handleDrop}
+                onDragOver={(event) => event.preventDefault()}
+              />
+              {importErrors.length > 0 ? (
+                <ul className="policy-modal-errors" role="alert">
+                  {importErrors.map((message) => (
+                    <li key={message}>{message}</li>
+                  ))}
+                </ul>
+              ) : null}
+              {importSuccess ? <p className="policy-modal-success">{importSuccess}</p> : null}
+              {actionError ? (
+                <p className="policy-modal-error" role="alert">
+                  {actionError}
+                </p>
+              ) : null}
+              <button
+                type="button"
+                className="policy-modal-import-btn"
+                disabled={importing}
+                onClick={handleImport}
+              >
+                {importing ? '导入中…' : '导入策略'}
+              </button>
+            </section>
+          )}
+          {activeTab === 'create' && (
+            <NewPolicyForm
+              open={true}
+              embedded={true}
+              onClose={() => setActiveTab('list')}
+              onCreated={handleCreated}
+              platform={platform}
             />
-            {importErrors.length > 0 ? (
-              <ul className="policy-modal-errors" role="alert">
-                {importErrors.map((message) => (
-                  <li key={message}>{message}</li>
-                ))}
-              </ul>
-            ) : null}
-            {importSuccess ? <p className="policy-modal-success">{importSuccess}</p> : null}
-            {actionError ? (
-              <p className="policy-modal-error" role="alert">
-                {actionError}
-              </p>
-            ) : null}
-            <button
-              type="button"
-              className="policy-modal-import-btn"
-              disabled={importing}
-              onClick={handleImport}
-            >
-              {importing ? '导入中…' : '导入策略'}
-            </button>
-          </section>
+          )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

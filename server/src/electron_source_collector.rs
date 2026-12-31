@@ -289,10 +289,7 @@ impl ElectronSourceCollector {
         let mut last_err: Option<String> = None;
         for attempt in 1..=3u32 {
             if cancel.load(Ordering::Relaxed) {
-                log::info!(
-                    "[1688] 导航重试第{}次前收到取消信号，直接返回",
-                    attempt
-                );
+                log::info!("[1688] 导航重试第{}次前收到取消信号，直接返回", attempt);
                 return Some(vec![]);
             }
             {
@@ -520,11 +517,7 @@ impl ElectronSourceCollector {
                         nav_started,
                         &format!("条序={}/{} 结果=失败", idx + 1, actual_count),
                     );
-                    log::warn!(
-                        "[1688] 页面异常: 进入第 {} 条详情页失败: {}",
-                        idx + 1,
-                        e
-                    );
+                    log::warn!("[1688] 页面异常: 进入第 {} 条详情页失败: {}", idx + 1, e);
                     results.push(SourceFindResult::PageError(format!(
                         "进入第 {} 条详情页失败: {}",
                         idx + 1,
@@ -558,10 +551,7 @@ impl ElectronSourceCollector {
             let extract: Result<SourceProduct, String> = match self.extract_detail().await {
                 Ok(mut sp) => {
                     if sp.image.is_empty() && !fallback_image.is_empty() {
-                        log::info!(
-                            "[1688] 第 {} 条详情未取到主图，改用结果页卡片图",
-                            idx + 1
-                        );
+                        log::info!("[1688] 第 {} 条详情未取到主图，改用结果页卡片图", idx + 1);
                         sp.image = fallback_image;
                     }
                     Ok(sp)
@@ -759,10 +749,7 @@ impl ElectronSourceCollector {
         // 都再撞一次风控页；等待期间零业务请求，且可被用户取消打断。
         let cooldown = ali_block_remaining();
         if !cooldown.is_zero() {
-            log::info!(
-                "[1688] 反爬冷却剩余 {:?}，等待后再进入图搜结果页",
-                cooldown
-            );
+            log::info!("[1688] 反爬冷却剩余 {:?}，等待后再进入图搜结果页", cooldown);
             if !ali_sleep(cooldown, cancel.as_ref()).await {
                 log::info!("[1688] 反爬冷却等待中收到取消信号，直接返回");
                 return vec![];
@@ -770,10 +757,7 @@ impl ElectronSourceCollector {
         }
 
         let search_url = build_1688_image_search_url(main_image_url, None, None, None);
-        log::info!(
-            "[1688] 进入图片搜索页: {}",
-            truncate(&search_url, 120)
-        );
+        log::info!("[1688] 进入图片搜索页: {}", truncate(&search_url, 120));
 
         let nav_started = std::time::Instant::now();
         if let Some(early) = self.open_image_search_page(&search_url, &cancel).await {

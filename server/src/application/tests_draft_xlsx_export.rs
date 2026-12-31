@@ -1,8 +1,13 @@
 //! `draft_xlsx_export` 单测：字段映射 + 端到端「结果仍是真模板」验证。
 use super::*;
+use crate::tests_support::{setup_test_db, CONFIG_DB_LOCK};
 use serde_json::json;
 use std::io::{Cursor, Read};
+use tokio;
 use zip::read::ZipArchive;
+
+/// 端到端测试用的通用模板字节（与 `TEMPLATE_XLSX` 同一份，不写死任何分类专用模板）。
+const TEMPLATE: &[u8] = ozon_template_xlsx::TEMPLATE_XLSX;
 
 fn zip_entry(bytes: &[u8], name: &str) -> Vec<u8> {
     let mut archive = ZipArchive::new(Cursor::new(bytes)).expect("产物应为合法 xlsx(zip)");
@@ -102,7 +107,8 @@ fn old_shape_draft() -> Value {
 
 #[test]
 fn build_column_map_maps_all_known_fields() {
-    let map = build_column_map();
+    let headers = ozon_template_xlsx::parse_sheet1_headers(TEMPLATE).expect("解析模板表头应成功");
+    let map = build_column_map(&headers);
     assert_eq!(map.get(&FieldKey::OfferId), Some(&2));
     assert_eq!(map.get(&FieldKey::Name), Some(&3));
     assert_eq!(map.get(&FieldKey::Price), Some(&4));
@@ -154,7 +160,7 @@ fn map_draft_fills_core_and_attribute_fields() {
             { "id": 7000, "values": [ { "value": "铝合金" } ], "_name": "材料" }
         ]
     });
-    let m = map_draft_to_fields(&draft, 0.08, Some("碗碟架")); // 1 RUB = 0.08 CNY
+    let m = map_draft_to_fields(&draft, 0.08, Some("碗碟架"), TEMPLATE); // 1 RUB = 0.08 CNY
     assert_eq!(m.get(&FieldKey::OfferId).unwrap(), "OF001");
     assert_eq!(m.get(&FieldKey::Name).unwrap(), "测试商品");
     assert_eq!(m.get(&FieldKey::Price).unwrap(), "80");
@@ -181,7 +187,7 @@ fn map_draft_fills_core_and_attribute_fields() {
 
 #[test]
 fn real_draft_shape_fills_the_three_original_red_boxes() {
-    let m = map_draft_to_fields(&real_shape_draft(), 0.08, None);
+    let m = map_draft_to_fields(&real_shape_draft(), 0.08, None, TEMPLATE);
     // ① 尺寸和毛重：四个必填数值列都要有值。
     assert_eq!(m.get(&FieldKey::Weight).unwrap(), "6220");
     assert_eq!(m.get(&FieldKey::Width).unwrap(), "300");
@@ -207,7 +213,7 @@ fn real_draft_shape_fills_the_three_original_red_boxes() {
 #[test]
 fn old_draft_shape_fills_every_blank_column() {
     // 对应本轮截图：货号格式、条形码、净重、简介、主题标签、原产国、富内容。
-    let m = map_draft_to_fields(&old_shape_draft(), 0.08, None);
+    let m = map_draft_to_fields(&old_shape_draft(), 0.08, None, TEMPLATE);
     assert_eq!(m.get(&FieldKey::OfferId).unwrap(), "OFFER3761");
     assert_eq!(
         m.get(&FieldKey::Sku).unwrap(),
@@ -268,7 +274,7 @@ fn rich_content_drops_external_product_links() {
             }]
         }
     });
-    let rich = map_draft_to_fields(&draft, 0.08, None)
+    let rich = map_draft_to_fields(&draft, 0.08, None, TEMPLATE)
         .get(&FieldKey::RichContent)
         .cloned()
         .unwrap_or_default();
@@ -293,35 +299,35 @@ fn sku_falls_back_to_extra_data_and_model_name() {
         "extra_data": { "sku": 5668052528i64 }
     });
     assert_eq!(
-        map_draft_to_fields(&nested, 0.08, None)
+        map_draft_to_fields(&nested, 0.08, None, TEMPLATE)
             .get(&FieldKey::Sku)
             .unwrap(),
         "5668052528"
     );
     let flat = json!({ "offer_id": "2923451776", "sku": "2923451776" });
     assert_eq!(
-        map_draft_to_fields(&flat, 0.08, None)
+        map_draft_to_fields(&flat, 0.08, None, TEMPLATE)
             .get(&FieldKey::Sku)
             .unwrap(),
         "2923451776"
     );
     let only_model = json!({ "offer_id": "offer-3-761", "model_name": "4176908568" });
     assert_eq!(
-        map_draft_to_fields(&only_model, 0.08, None)
+        map_draft_to_fields(&only_model, 0.08, None, TEMPLATE)
             .get(&FieldKey::Sku)
             .unwrap(),
         "4176908568"
     );
     let both = json!({ "ozon_sku": "999888777", "sku": "123", "model_name": "456" });
     assert_eq!(
-        map_draft_to_fields(&both, 0.08, None)
+        map_draft_to_fields(&both, 0.08, None, TEMPLATE)
             .get(&FieldKey::Sku)
             .unwrap(),
         "999888777"
     );
     let none = json!({ "offer_id": "X", "type_id": 971042092 });
     assert_eq!(
-        map_draft_to_fields(&none, 0.08, None)
+        map_draft_to_fields(&none, 0.08, None, TEMPLATE)
             .get(&FieldKey::Sku)
             .unwrap(),
         ""
@@ -343,21 +349,27 @@ fn offer_id_and_barcode_follow_ozon_rules() {
 
 #[test]
 fn type_override_only_accepts_dictionary_values() {
-    assert_eq!(resolve_type_value("垃圾桶").as_deref(), Some("垃圾桶"));
-    assert_eq!(resolve_type_value("  碗碟架  ").as_deref(), Some("碗碟架"));
-    assert_eq!(resolve_type_value("Аэрогрили"), None);
-    assert_eq!(resolve_type_value("空气炸锅"), None);
-    assert_eq!(resolve_type_value(""), None);
+    assert_eq!(
+        resolve_type_value(TEMPLATE, "垃圾桶").as_deref(),
+        Some("垃圾桶")
+    );
+    assert_eq!(
+        resolve_type_value(TEMPLATE, "  碗碟架  ").as_deref(),
+        Some("碗碟架")
+    );
+    assert_eq!(resolve_type_value(TEMPLATE, "Аэрогрили"), None);
+    assert_eq!(resolve_type_value(TEMPLATE, "空气炸锅"), None);
+    assert_eq!(resolve_type_value(TEMPLATE, ""), None);
     let draft = real_shape_draft();
     assert_eq!(
-        map_draft_to_fields(&draft, 0.08, Some("垃圾桶"))
+        map_draft_to_fields(&draft, 0.08, Some("垃圾桶"), TEMPLATE)
             .get(&FieldKey::Type)
             .unwrap(),
         "垃圾桶"
     );
     // 非法 override 不会把俄语类目名塞回去（handler 会提前拦 400，这里做双保险）。
     assert_eq!(
-        map_draft_to_fields(&draft, 0.08, Some("Аэрогрили"))
+        map_draft_to_fields(&draft, 0.08, Some("Аэрогрили"), TEMPLATE)
             .get(&FieldKey::Type)
             .unwrap(),
         ""
@@ -378,7 +390,7 @@ fn nested_extra_data_alone_also_works() {
             "package_dimensions": { "weight_g": 12280, "width_mm": 395, "height_mm": 385, "length_mm": 200 }
         }
     });
-    let m = map_draft_to_fields(&draft, 0.08, None);
+    let m = map_draft_to_fields(&draft, 0.08, None, TEMPLATE);
     assert_eq!(m.get(&FieldKey::Brand).unwrap(), "Kenwood");
     assert_eq!(m.get(&FieldKey::ModelName).unwrap(), "KWL90");
     assert_eq!(m.get(&FieldKey::Type).unwrap(), "");
@@ -392,7 +404,7 @@ fn nested_extra_data_alone_also_works() {
 #[test]
 fn subject_tags_follow_template_rules() {
     let draft = json!({ "subject_tags": ["  аэрогриль ", "#дом", "a".repeat(40)] });
-    let m = map_draft_to_fields(&draft, 0.08, None);
+    let m = map_draft_to_fields(&draft, 0.08, None, TEMPLATE);
     assert_eq!(m.get(&FieldKey::SubjectTags).unwrap(), "#аэрогриль #дом");
 }
 
@@ -402,6 +414,7 @@ fn brand_is_never_blank_and_type_is_never_numeric_id() {
         &json!({ "offer_id": "X", "name": "Y", "type_id": 971042092 }),
         0.08,
         None,
+        TEMPLATE,
     );
     assert_eq!(m.get(&FieldKey::Brand).unwrap(), "无品牌");
     assert_eq!(m.get(&FieldKey::ModelName).unwrap(), "X");
@@ -429,8 +442,8 @@ fn to_cny_handles_currencies() {
     assert_eq!(to_cny(0.0, "RUB", 0.08), 0.0);
 }
 
-#[test]
-fn build_xlsx_bytes_produces_the_real_template_with_rows() {
+#[tokio::test]
+async fn build_xlsx_bytes_produces_the_real_template_with_rows() {
     let drafts = vec![
         json!({
             "id": 31,
@@ -444,7 +457,9 @@ fn build_xlsx_bytes_produces_the_real_template_with_rows() {
         }),
         json!({ "id": 32, "offer_id": "OF-002", "name": "第二件" }),
     ];
-    let bytes = build_xlsx_bytes(&drafts, 0.08, None).expect("生成 xlsx 应成功");
+    let bytes = build_xlsx_bytes(&drafts, 0.08, None, TEMPLATE)
+        .await
+        .expect("生成 xlsx 应成功");
     assert!(!bytes.is_empty());
 
     // ① 仍是原模板：10 张表、共享字符串、校验规则齐全。
@@ -499,13 +514,19 @@ fn build_xlsx_bytes_produces_the_real_template_with_rows() {
     );
 }
 
-#[test]
-fn real_draft_export_writes_all_red_box_columns() {
+#[tokio::test]
+async fn real_draft_export_writes_all_red_box_columns() {
+    let _guard = CONFIG_DB_LOCK.lock().unwrap();
+    setup_test_db();
+    let headers = ozon_template_xlsx::parse_sheet1_headers(TEMPLATE).expect("解析模板表头应成功");
+    let _column_map = build_column_map(&headers);
     let bytes = build_xlsx_bytes(
         &[real_shape_draft(), old_shape_draft()],
         0.08,
         Some("碗碟架"),
+        TEMPLATE,
     )
+    .await
     .expect("生成 xlsx 应成功");
     let xml = sheet_xml(&bytes);
     // 新草稿：J/K/L/M 数值、Q/R/T 文本、SKU(G)、原产国(AE)。
@@ -532,4 +553,263 @@ fn real_draft_export_writes_all_red_box_columns() {
     ));
     assert!(xml.contains("2000000000014"));
     assert!(xml.contains("<c r=\"U6\" s=\"4\"><v>242</v></c>"));
+}
+
+#[test]
+fn sku_field_overrides_applies_variant_fields() {
+    let sku = json!({
+        "offer_id": "VAR-SKU-001",
+        "barcode": "4609876543210",
+        "price": 2500.0,
+        "color_name": "红色",
+        "color": "红",
+        "size": "M",
+        "weight_g": 300.0,
+        "width_mm": 80.0,
+        "height_mm": 120.0,
+        "length_mm": 200.0,
+        "image": "https://ir-20.ozonstatic.cn/s3/variant-a.jpg",
+        "images": [
+            "https://ir-20.ozonstatic.cn/s3/variant-a.jpg",
+            "https://ir-20.ozonstatic.cn/s3/variant-b.jpg",
+        ],
+    });
+    let overrides = sku_field_overrides(0.08, &sku);
+    assert_eq!(overrides.get(&FieldKey::Sku).unwrap(), "VAR-SKU-001");
+    assert_eq!(overrides.get(&FieldKey::Barcode).unwrap(), "4609876543210");
+    assert_eq!(overrides.get(&FieldKey::Price).unwrap(), "200");
+    assert_eq!(overrides.get(&FieldKey::ColorName).unwrap(), "红色");
+    assert_eq!(overrides.get(&FieldKey::Color).unwrap(), "红");
+    assert_eq!(overrides.get(&FieldKey::ModelName).unwrap(), "M");
+    assert_eq!(overrides.get(&FieldKey::Weight).unwrap(), "300");
+    assert_eq!(overrides.get(&FieldKey::Width).unwrap(), "80");
+    assert_eq!(overrides.get(&FieldKey::Height).unwrap(), "120");
+    assert_eq!(overrides.get(&FieldKey::Length).unwrap(), "200");
+    assert_eq!(
+        overrides.get(&FieldKey::PrimaryImage).unwrap(),
+        "https://ir-20.ozonstatic.cn/s3/variant-a.jpg"
+    );
+    assert_eq!(
+        overrides.get(&FieldKey::ExtraImages).unwrap(),
+        "https://ir-20.ozonstatic.cn/s3/variant-b.jpg"
+    );
+}
+
+#[test]
+fn sku_field_overrides_skips_empty_variant_fields() {
+    let sku = json!({});
+    let overrides = sku_field_overrides(0.08, &sku);
+    assert!(
+        overrides.is_empty(),
+        "空变体不应产生任何覆盖字段，实际：{:?}",
+        overrides
+    );
+}
+
+#[test]
+fn fields_to_cells_fills_by_column_map() {
+    let headers = ozon_template_xlsx::parse_sheet1_headers(TEMPLATE).expect("解析模板表头应成功");
+    let column_map = build_column_map(&headers);
+    let max_col = headers.len() as u32;
+
+    let mut fields = HashMap::new();
+    fields.insert(FieldKey::OfferId, "OF-999".to_string());
+    fields.insert(FieldKey::Price, "123.50".to_string());
+    fields.insert(FieldKey::Name, "测试商品".to_string());
+
+    let cells = fields_to_cells(&fields, &column_map, max_col);
+    assert_eq!(cells.len(), max_col as usize);
+    // 第 0 列（行号）留空
+    assert!(matches!(cells[0], CellValue::Empty));
+    // OfferId 列（列 2，索引 1）
+    assert!(matches!(&cells[1], CellValue::Text(s) if s == "OF-999"));
+    // Price 列（列 4，索引 3）为数值
+    assert!(matches!(&cells[3], CellValue::Number(s) if s == "123.50"));
+    // 未映射的列保持 Empty
+    let unmapped: Vec<_> = (0..max_col as usize)
+        .filter(|i| !column_map.values().any(|&c| (c as usize) - 1 == *i))
+        .collect();
+    for &i in &unmapped {
+        assert!(matches!(cells[i], CellValue::Empty), "列 {} 应为空", i + 1);
+    }
+}
+
+/// 单个草稿多 SKU 变体，变体未提供各自货号 → 基于基础货号生成唯一值（BASE-SKU-1 / -2 / -3）。
+#[tokio::test]
+async fn multi_variant_skus_are_unique_when_variants_lack_own_sku() {
+    let _guard = CONFIG_DB_LOCK.lock().unwrap();
+    setup_test_db();
+
+    // 先插入草稿记录（满足外键约束）
+    crate::db::execute_vals_result(
+        "INSERT INTO listing_drafts (id, offer_id, name, price, currency_code, status, extra_data, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+        vec![
+            json!(100i64),
+            json!("BASE-SKU"),
+            json!("多变体商品"),
+            json!(1000.0),
+            json!("RUB"),
+            json!("pending"),
+            json!("{}"),
+            json!("2026-01-01T00:00:00"),
+            json!("2026-01-01T00:00:00"),
+        ],
+    )
+    .expect("插入草稿应成功");
+
+    // 插入 3 条 SKU 变体，均不提供 offer_id/sku
+    for i in 1..=3i64 {
+        crate::db::execute_vals_result(
+            "INSERT INTO listing_draft_skus (draft_id, sku_name, offer_id, barcode, image, images, purchase_price, price, old_price, color_name, color, size, weight_g, length_mm, width_mm, height_mm, attributes, sort_order, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            vec![
+                json!(100i64),
+                json!(format!("变体{}", i)),
+                json!(""),
+                json!(""),
+                json!(""),
+                json!("[]"),
+                json!(0.0),
+                json!(0.0),
+                json!(0.0),
+                json!(""),
+                json!(""),
+                json!(""),
+                json!(0.0),
+                json!(0.0),
+                json!(0.0),
+                json!(0.0),
+                json!("[]"),
+                json!(i),
+                json!("2026-01-01T00:00:00"),
+                json!("2026-01-01T00:00:00"),
+            ],
+        )
+        .expect("插入 SKU 变体应成功");
+    }
+
+    let draft = json!({
+        "id": 100,
+        "offer_id": "BASE-SKU",
+        "name": "多变体商品",
+        "price": 1000.0,
+        "currency_code": "RUB",
+    });
+
+    let bytes = build_xlsx_bytes(&[draft], 0.08, None, TEMPLATE)
+        .await
+        .expect("生成 xlsx 应成功");
+    let xml = sheet_xml(&bytes);
+
+    assert!(
+        xml.contains("<c r=\"G5\" s=\"7\" t=\"inlineStr\"><is><t xml:space=\"preserve\">BASE-SKU-1</t></is></c>"),
+        "第1行货号应为 BASE-SKU-1"
+    );
+    assert!(
+        xml.contains("<c r=\"G6\" s=\"7\" t=\"inlineStr\"><is><t xml:space=\"preserve\">BASE-SKU-2</t></is></c>"),
+        "第2行货号应为 BASE-SKU-2"
+    );
+    assert!(
+        xml.contains("<c r=\"G7\" s=\"7\" t=\"inlineStr\"><is><t xml:space=\"preserve\">BASE-SKU-3</t></is></c>"),
+        "第3行货号应为 BASE-SKU-3"
+    );
+}
+
+#[tokio::test]
+async fn multi_variant_skus_use_variant_own_sku_when_provided() {
+    let _guard = CONFIG_DB_LOCK.lock().unwrap();
+    setup_test_db();
+
+    // 先插入草稿记录（满足外键约束）
+    crate::db::execute_vals_result(
+        "INSERT INTO listing_drafts (id, offer_id, name, price, currency_code, status, extra_data, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+        vec![
+            json!(101i64),
+            json!("BASE-SKU"),
+            json!("多变体商品"),
+            json!(1000.0),
+            json!("RUB"),
+            json!("pending"),
+            json!("{}"),
+            json!("2026-01-01T00:00:00"),
+            json!("2026-01-01T00:00:00"),
+        ],
+    )
+    .expect("插入草稿应成功");
+
+    // 插入 2 条 SKU 变体，各自提供不同的 offer_id
+    crate::db::execute_vals_result(
+        "INSERT INTO listing_draft_skus (draft_id, sku_name, offer_id, barcode, image, images, purchase_price, price, old_price, color_name, color, size, weight_g, length_mm, width_mm, height_mm, attributes, sort_order, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        vec![
+            json!(101i64),
+            json!("变体红色"),
+            json!("VAR-RED"),
+            json!(""),
+            json!(""),
+            json!("[]"),
+            json!(0.0),
+            json!(0.0),
+            json!(0.0),
+            json!("红色"),
+            json!(""),
+            json!(""),
+            json!(0.0),
+            json!(0.0),
+            json!(0.0),
+            json!(0.0),
+            json!("[]"),
+            json!(1),
+            json!("2026-01-01T00:00:00"),
+            json!("2026-01-01T00:00:00"),
+        ],
+    )
+    .expect("插入 SKU 变体应成功");
+
+    crate::db::execute_vals_result(
+        "INSERT INTO listing_draft_skus (draft_id, sku_name, offer_id, barcode, image, images, purchase_price, price, old_price, color_name, color, size, weight_g, length_mm, width_mm, height_mm, attributes, sort_order, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        vec![
+            json!(101i64),
+            json!("变体蓝色"),
+            json!("VAR-BLUE"),
+            json!(""),
+            json!(""),
+            json!("[]"),
+            json!(0.0),
+            json!(0.0),
+            json!(0.0),
+            json!("蓝色"),
+            json!(""),
+            json!(""),
+            json!(0.0),
+            json!(0.0),
+            json!(0.0),
+            json!(0.0),
+            json!("[]"),
+            json!(2),
+            json!("2026-01-01T00:00:00"),
+            json!("2026-01-01T00:00:00"),
+        ],
+    )
+    .expect("插入 SKU 变体应成功");
+
+    let draft = json!({
+        "id": 101,
+        "offer_id": "BASE-SKU",
+        "name": "多变体商品",
+        "price": 1000.0,
+        "currency_code": "RUB",
+    });
+
+    let bytes = build_xlsx_bytes(&[draft], 0.08, None, TEMPLATE)
+        .await
+        .expect("生成 xlsx 应成功");
+    let xml = sheet_xml(&bytes);
+
+    assert!(
+        xml.contains("<c r=\"G5\" s=\"7\" t=\"inlineStr\"><is><t xml:space=\"preserve\">VAR-RED</t></is></c>"),
+        "第1行应使用变体各自的货号 VAR-RED"
+    );
+    assert!(
+        xml.contains("<c r=\"G6\" s=\"7\" t=\"inlineStr\"><is><t xml:space=\"preserve\">VAR-BLUE</t></is></c>"),
+        "第2行应使用变体各自的货号 VAR-BLUE"
+    );
 }

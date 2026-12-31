@@ -62,10 +62,7 @@ impl ModelCircuitBreaker {
                 if let Some(last_failure) = *self.last_failure_time.lock().unwrap() {
                     if last_failure.elapsed() >= self.config.cooldown {
                         *state = CircuitState::HalfOpen;
-                        log::info!(
-                            "[AI][circuit] {} 进入半开状态，允许探测请求",
-                            self.model
-                        );
+                        log::info!("[AI][circuit] {} 进入半开状态，允许探测请求", self.model);
                         return true;
                     }
                 }
@@ -142,10 +139,7 @@ impl ModelCircuitBreaker {
                 // 探测失败，重新打开
                 *state = CircuitState::Open;
                 *failure_count = self.config.failure_threshold; // 保持在阈值
-                log::warn!(
-                    "[AI][circuit] {} 半开探测失败，熔断器重新打开",
-                    self.model
-                );
+                log::warn!("[AI][circuit] {} 半开探测失败，熔断器重新打开", self.model);
             }
             CircuitState::Open => {
                 // 已经是 Open 状态，只更新时间
@@ -211,7 +205,13 @@ impl CircuitBreakerRegistry {
             .lock()
             .unwrap()
             .iter()
-            .map(|(model, breaker)| (model.clone(), breaker.state(), *breaker.failure_count.lock().unwrap()))
+            .map(|(model, breaker)| {
+                (
+                    model.clone(),
+                    breaker.state(),
+                    *breaker.failure_count.lock().unwrap(),
+                )
+            })
             .collect()
     }
 }
@@ -262,7 +262,8 @@ impl CircuitBreakerConfig {
 }
 
 /// 全局单例
-static CIRCUIT_BREAKER_REGISTRY: std::sync::OnceLock<CircuitBreakerRegistry> = std::sync::OnceLock::new();
+static CIRCUIT_BREAKER_REGISTRY: std::sync::OnceLock<CircuitBreakerRegistry> =
+    std::sync::OnceLock::new();
 
 /// 初始化全局熔断器注册表（应用启动时调用一次）
 pub fn init_circuit_breaker(config: CircuitBreakerConfig) {
@@ -271,7 +272,8 @@ pub fn init_circuit_breaker(config: CircuitBreakerConfig) {
 
 /// 获取全局熔断器注册表
 pub fn circuit_breaker_registry() -> &'static CircuitBreakerRegistry {
-    CIRCUIT_BREAKER_REGISTRY.get_or_init(|| CircuitBreakerRegistry::new(CircuitBreakerConfig::default()))
+    CIRCUIT_BREAKER_REGISTRY
+        .get_or_init(|| CircuitBreakerRegistry::new(CircuitBreakerConfig::default()))
 }
 
 #[cfg(test)]
@@ -335,10 +337,13 @@ mod tests_circuit_breaker {
 
         let model = "test-model-3";
         // 401 Unauthorized - 鉴权问题影响所有模型，不应熔断单个模型
-        registry.record_result(model, &Err(AiError::ProviderHttp(
-            reqwest::StatusCode::UNAUTHORIZED,
-            "invalid key".to_string()
-        )));
+        registry.record_result(
+            model,
+            &Err(AiError::ProviderHttp(
+                reqwest::StatusCode::UNAUTHORIZED,
+                "invalid key".to_string(),
+            )),
+        );
         assert!(registry.is_available(model), "401 不应触发熔断");
     }
 
@@ -353,10 +358,13 @@ mod tests_circuit_breaker {
         };
         let registry = CircuitBreakerRegistry::new(config);
         let model = "test-model-404";
-        registry.record_result(model, &Err(AiError::ProviderHttp(
-            reqwest::StatusCode::NOT_FOUND,
-            "model not found".to_string()
-        )));
+        registry.record_result(
+            model,
+            &Err(AiError::ProviderHttp(
+                reqwest::StatusCode::NOT_FOUND,
+                "model not found".to_string(),
+            )),
+        );
         assert!(!registry.is_available(model), "404 应触发熔断");
     }
 

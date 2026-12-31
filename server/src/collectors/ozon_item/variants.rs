@@ -134,10 +134,11 @@ pub fn parse_ozon_variants(variants: &[Value]) -> Vec<Sku> {
             color_name: color.clone(),
             color,
             size,
-            weight_g: 0.0,
-            length_mm: 0.0,
-            width_mm: 0.0,
-            height_mm: 0.0,
+            // 变体自身规格（探针补齐或逐子 SKU 页面补采）；未采到时为 0，与表默认一致。
+            weight_g: get_f("weightG").max(get_f("weight_g")),
+            length_mm: get_f("lengthMm").max(get_f("length_mm")),
+            width_mm: get_f("widthMm").max(get_f("width_mm")),
+            height_mm: get_f("heightMm").max(get_f("height_mm")),
             stock,
             attributes: Value::Object(attrs),
         });

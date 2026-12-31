@@ -606,3 +606,90 @@ fn test_evaluate_fulfillment_recheck_blocks_overweight_and_oversize() {
     small.fulfillment.length_mm = Some(260);
     assert!(recheck(&small).is_pass());
 }
+
+fn brand_gate_fixture() -> (GateEngine, SelectionPolicy, MarketSnapshot, MarketSnapshot) {
+    let engine = GateEngine::with_builtins();
+    let mut base = balanced_test_policy(false);
+    base.gates.clear();
+    let mut snap = make_snapshot(100, 10, None, true);
+    snap.metrics
+        .insert("brand".to_string(), MetricValue::Text("Bosch".to_string()));
+    let mut other = snap.clone();
+    other.metrics.insert(
+        "brand".to_string(),
+        MetricValue::Text("UnknownBrand".to_string()),
+    );
+    (engine, base, snap, other)
+}
+
+fn brand_gate_eval(
+    engine: &GateEngine,
+    policy: &SelectionPolicy,
+    snap: &MarketSnapshot,
+    deal_price_cny: Money,
+    deal: &DealPriceResolution,
+) -> GateVerdict {
+    engine.evaluate_stage(
+        GateStage::PreSource,
+        policy,
+        &GateContext {
+            snapshot: snap,
+            deal,
+            deal_price_cny: Some(deal_price_cny),
+            zero_source_breakeven_cny: Some(cny(150, 0)),
+            post_source: None,
+        },
+    )
+}
+
+#[test]
+fn test_brand_gate_whitelist() {
+    let (engine, mut base, snap, other) = brand_gate_fixture();
+    let deal_price_cny = cny(400, 0);
+    let whitelist = GateRuleSpec {
+        id: "brand_whitelist".to_string(),
+        stage: GateStage::PreSource,
+        enabled: true,
+        metric: Some("brand".to_string()),
+        op: Some(GateOp::In),
+        value: Some(MetricValue::StringList(vec![
+            "Bosch".to_string(),
+            "Makita".to_string(),
+        ])),
+        plugin: None,
+        params: BTreeMap::new(),
+        reject_code: "brand_not_allowed".to_string(),
+        reason_template: "品牌不在白名单".to_string(),
+    };
+    base.gates.push(whitelist);
+    let deal = resolve_deal_price(&snap, &base.pricing_basis_chain);
+    assert!(brand_gate_eval(&engine, &base, &snap, deal_price_cny, &deal).is_pass());
+    assert!(matches!(
+        brand_gate_eval(&engine, &base, &other, deal_price_cny, &deal),
+        GateVerdict::Reject { ref reject_code, .. } if reject_code == "brand_not_allowed"
+    ));
+}
+
+#[test]
+fn test_brand_gate_blacklist() {
+    let (engine, mut base, snap, other) = brand_gate_fixture();
+    let deal_price_cny = cny(400, 0);
+    base.gates.push(GateRuleSpec {
+        id: "brand_blacklist".to_string(),
+        stage: GateStage::PreSource,
+        enabled: true,
+        metric: Some("brand".to_string()),
+        op: Some(GateOp::Neq),
+        value: Some(MetricValue::Text("Bosch".to_string())),
+        plugin: None,
+        params: BTreeMap::new(),
+        reject_code: "brand_blacklisted".to_string(),
+        reason_template: "品牌在黑名单".to_string(),
+    });
+    let deal = resolve_deal_price(&snap, &base.pricing_basis_chain);
+    assert!(matches!(
+        brand_gate_eval(&engine, &base, &snap, deal_price_cny, &deal),
+        GateVerdict::Reject { ref reject_code, .. } if reject_code == "brand_blacklisted"
+    ));
+    assert!(brand_gate_eval(&engine, &base, &other, deal_price_cny, &deal).is_pass());
+}

@@ -243,12 +243,16 @@ impl RelevanceContext {
     /// 用于 LLM 跨语言同款直判——标题/类目/品牌已足够判品类，带上 attributes
     /// 只会拖慢调用且引入噪音。可空字段自动跳过。
     pub fn compact_text(&self) -> String {
-        [self.title.as_str(), self.category_name.as_str(), self.brand.as_str()]
-            .iter()
-            .filter(|s| !s.trim().is_empty())
-            .copied()
-            .collect::<Vec<_>>()
-            .join(" ")
+        [
+            self.title.as_str(),
+            self.category_name.as_str(),
+            self.brand.as_str(),
+        ]
+        .iter()
+        .filter(|s| !s.trim().is_empty())
+        .copied()
+        .collect::<Vec<_>>()
+        .join(" ")
     }
 }
 

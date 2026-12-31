@@ -93,6 +93,30 @@ impl OzonMaoziTranslator {
             })
             .and_then(|v| dec_from_f64(v, 4));
 
+        let brand = maozi
+            .map(|m| m.brand.trim())
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                it.pdp
+                    .as_ref()
+                    .map(|p| p.brand.trim())
+                    .filter(|s| !s.is_empty())
+            })
+            .unwrap_or("无品牌");
+        let mut metrics = build_derived_metrics(&DerivedMetricInput {
+            title: &it.title,
+            weight_g,
+            dims_mm: (length_mm, width_mm, height_mm),
+            listing_price_rub: it.price,
+            monthly_sales,
+            monthly_sales_rub: maozi.map(|m| m.monthly_sales_rub).unwrap_or(0.0),
+            follow_lowest_rub: follow_lowest_raw,
+            cb_stats: &cb_stats,
+            all_stats: &all_stats,
+        });
+        // 品牌指标供声明式门禁 `metric="brand"` 的 in / eq / neq 规则使用。
+        metrics.insert("brand".to_string(), MetricValue::Text(brand.to_string()));
+
         MarketSnapshot {
             platform: PlatformId::Ozon,
             site: "RU".to_string(),
@@ -156,17 +180,7 @@ impl OzonMaoziTranslator {
                     .flatten(),
                 review_count: (it.review_count > 0).then_some(it.review_count),
             },
-            metrics: build_derived_metrics(&DerivedMetricInput {
-                title: &it.title,
-                weight_g,
-                dims_mm: (length_mm, width_mm, height_mm),
-                listing_price_rub: it.price,
-                monthly_sales,
-                monthly_sales_rub: maozi.map(|m| m.monthly_sales_rub).unwrap_or(0.0),
-                follow_lowest_rub: follow_lowest_raw,
-                cb_stats: &cb_stats,
-                all_stats: &all_stats,
-            }),
+            metrics,
         }
     }
 
@@ -295,7 +309,7 @@ impl OzonMaoziTranslator {
             .and_then(|v| v.as_f64())
             .filter(|&v| v.is_finite() && v > 0.0)
             .unwrap_or(0.0);
-        let metrics = build_derived_metrics(&DerivedMetricInput {
+        let mut metrics = build_derived_metrics(&DerivedMetricInput {
             title: &title,
             weight_g,
             dims_mm: (length_mm, width_mm, height_mm),
@@ -306,6 +320,16 @@ impl OzonMaoziTranslator {
             cb_stats: &cb_stats,
             all_stats: &all_stats,
         });
+        if let Some(brand) = product
+            .get("brand")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+        {
+            metrics.insert(
+                "brand".to_string(),
+                MetricValue::Text(brand.trim().to_string()),
+            );
+        }
 
         MarketSnapshot {
             platform: PlatformId::Ozon,

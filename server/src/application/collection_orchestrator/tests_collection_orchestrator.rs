@@ -462,7 +462,10 @@ fn test_is_renderer_hung_error_and_format_code_breakdown() {
         format_code_breakdown(&counts, 2),
         "negative_monthly_turnover=169, deal_price_out_of_range=27"
     );
-    assert_eq!(format_code_breakdown(&std::collections::HashMap::new(), 3), "无");
+    assert_eq!(
+        format_code_breakdown(&std::collections::HashMap::new(), 3),
+        "无"
+    );
 }
 
 #[test]
@@ -527,7 +530,9 @@ fn test_api_interruption_reason_distinguishes_from_policy_rejection() {
 #[test]
 fn test_is_control_handed_off_error_is_hard_stop() {
     let handed_off = "EgoLite 命令 scroll_wheel 失败: Control of this task space is with the user, either through task.handOff() or a takeover in the browser, so browser commands are paused.";
-    assert!(CollectionOrchestrator::is_control_handed_off_error(handed_off));
+    assert!(CollectionOrchestrator::is_control_handed_off_error(
+        handed_off
+    ));
     assert!(!CollectionOrchestrator::is_renderer_hung_error(handed_off));
     assert!(!CollectionOrchestrator::is_control_handed_off_error(
         "page.evaluate timed out after 15000ms, renderer is probably hung"

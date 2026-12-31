@@ -226,18 +226,21 @@ export default function ListingDrafts({ onBack, onEditDraft }) {
 
   // 批量与单行下载共用。桌面端由后端把 xlsx 写到下载目录，
   // 这里只负责把「保存到哪 / 为什么失败」明确反馈给用户。
-  const handleExport = async (ids) => {
+  const handleExport = async (ids, detail = false) => {
     const list = Array.isArray(ids) ? ids : [];
     if (!list.length) return toast('请先选择草稿');
     if (exporting) return;
     setExporting(true);
+    const label = detail ? '采集明细' : '文件';
     try {
-      const res = await api.exportDraftsXlsx(list, exportType);
+      const res = detail
+        ? await api.exportDraftDetailXlsx(list)
+        : await api.exportDraftsXlsx(list, exportType);
       if (res?.savedPath) {
-        toast('已保存到：' + res.savedPath);
+        toast(label + '已保存到：' + res.savedPath);
       } else {
         // 后端写盘失败 / 未带响应头：文件已生成但位置不确定，不谎报成功
-        toast('文件已生成，但未确认保存位置，请检查下载目录');
+        toast(label + '已生成，但未确认保存位置，请检查下载目录');
       }
     } catch (e) {
       const msg = String(e?.message || e);
@@ -435,6 +438,14 @@ export default function ListingDrafts({ onBack, onEditDraft }) {
             {exporting ? '导出中…' : `下载选中 (${selected.size})`}
           </button>
           <button
+            className="btn"
+            onClick={() => handleExport(Array.from(selected), true)}
+            disabled={selected.size === 0 || exporting}
+            title="逐 SKU 导出划线价 / 黑标价 / 实际售价 / 变体维度 / 长宽高 / 重量"
+          >
+            {exporting ? '导出中…' : `采集明细 (${selected.size})`}
+          </button>
+          <button
             className="btn danger"
             onClick={handleBatchDelete}
             disabled={selected.size === 0 || deleting}
@@ -603,44 +614,67 @@ export default function ListingDrafts({ onBack, onEditDraft }) {
                     </td>
                     <td>{d.updated_at ? d.updated_at.slice(0, 16) : '—'}</td>
                     <td>
-                      <div className="row-actions">
+                      {/* 操作栏全部图标化，与采集箱保持一致的视觉语言，悬停显示 title */}
+                      <div className="collection-actions">
                         <button
-                          className="btn sm"
+                          className="icon-btn ghost"
                           onClick={() => handleExport([d.id])}
                           disabled={exporting}
+                          title={exporting ? '导出中…' : '下载'}
+                          aria-label="下载"
                         >
-                          {exporting ? '导出中…' : '下载'}
+                          <Icon name="download" size={15} />
                         </button>
                         <button
-                          className="btn sm"
+                          className="icon-btn ghost"
+                          onClick={() => handleExport([d.id], true)}
+                          disabled={exporting}
+                          title="明细：逐 SKU 导出三价 / 变体维度 / 长宽高 / 重量"
+                          aria-label="明细"
+                        >
+                          <Icon name="file-text" size={15} />
+                        </button>
+                        <button
+                          className="icon-btn ghost"
                           onClick={() =>
-                          onEditDraft?.({
-                            productId: d.product_id,
-                            draftId: d.id,
-                            shopId: d.shop_id,
-                          })
-                        }
+                            onEditDraft?.({
+                              productId: d.product_id,
+                              draftId: d.id,
+                              shopId: d.shop_id,
+                            })
+                          }
+                          title="编辑"
+                          aria-label="编辑"
                         >
-                          编辑
+                          <Icon name="edit-2" size={15} />
                         </button>
                         <button
-                          className="btn sm primary"
+                          className="icon-btn primary"
                           onClick={() => handleSubmit(d.id)}
                           disabled={d.status === 'success' || d.status === 'importing'}
+                          title="提交"
+                          aria-label="提交"
                         >
-                          提交
+                          <Icon name="send" size={15} />
                         </button>
                         {d.status === 'error' && (
-                          <button className="btn sm" onClick={() => handleRetry(d.id)}>
-                            重试
+                          <button
+                            className="icon-btn ghost"
+                            onClick={() => handleRetry(d.id)}
+                            title="重试"
+                            aria-label="重试"
+                          >
+                            <Icon name="rotate-ccw" size={15} />
                           </button>
                         )}
                         <button
-                          className="btn sm danger"
+                          className="icon-btn danger"
                           onClick={() => handleDelete(d.id)}
                           disabled={deleting}
+                          title="删除"
+                          aria-label="删除"
                         >
-                          删除
+                          <Icon name="trash-2" size={15} />
                         </button>
                       </div>
                     </td>

@@ -42,104 +42,101 @@ use crate::exchange;
 use crate::persistence::error::PersistenceError;
 use crate::persistence::repositories::listing_draft_repository::ListingDraftRepository;
 use crate::persistence::repositories::listing_draft_repository::RusqliteListingDraftRepository as DraftRepo;
+use crate::persistence::repositories::listing_draft_sku_repository::{
+    ListingDraftSkuRepository, RusqliteListingDraftSkuRepository as DraftSkuRepo,
+};
 
-/// 「模板」表 37 个数据列（A..AK）对应的草稿字段；`None` 表示不由草稿填充。
-/// 列头文字、样式、校验规则一律由模板文件自身提供，这里只维护「字段落在第几列」。
-const COLUMN_FIELDS: &[Option<FieldKey>] = &[
-    None,                            // 1  №（行号）
-    Some(FieldKey::OfferId),         // 2  货号*
-    Some(FieldKey::Name),            // 3  商品名称
-    Some(FieldKey::Price),           // 4  最高价格，CNY*
-    Some(FieldKey::OldPrice),        // 5  划线价，CNY
-    None,                            // 6  加速评价收集（付费项，留空）
-    Some(FieldKey::Sku),             // 7  SKU / origin_sku（补齐采集到的原商品 SKU）
-    Some(FieldKey::Barcode),         // 8  条形码
-    None,                            // 9  HS 编码（字典列，草稿无已归一化值）
-    Some(FieldKey::Weight),          // 10 毛重，克*
-    Some(FieldKey::Width),           // 11 包装宽度，毫米*
-    Some(FieldKey::Height),          // 12 包装高度，毫米*
-    Some(FieldKey::Length),          // 13 包装长度，毫米*
-    Some(FieldKey::PrimaryImage),    // 14 主图链接*
-    Some(FieldKey::ExtraImages),     // 15 附加图片链接
-    None,                            // 16 照片货号
-    Some(FieldKey::Brand),           // 17 品牌*
-    Some(FieldKey::ModelName),       // 18 型号名称*
-    Some(FieldKey::Color),           // 19 商品颜色
-    Some(FieldKey::Type),            // 20 类型*（下拉字典列，填名称文本）
-    Some(FieldKey::ProductWeight),   // 21 商品重量，克（净重）
-    None,                            // 22 颜色样本
-    None,                            // 23 统一计量单位中的商品数量
-    Some(FieldKey::SubjectTags),     // 24 #主题标签
-    Some(FieldKey::Description),     // 25 简介
-    Some(FieldKey::RichContent),     // 26 JSON富内容
-    Some(FieldKey::GroupName),       // 27 组合成类似的产品
-    Some(FieldKey::ColorName),       // 28 颜色名称
-    Some(FieldKey::Material),        // 29 材料（字典列）
-    Some(FieldKey::Warranty),        // 30 保证（字典列）
-    Some(FieldKey::Country),         // 31 原产国（字典列，仅取已归一化值）
-    Some(FieldKey::PackageContents), // 32 配套
-    None,                            // 33 原厂包装数量
-    None,                            // 34 需要标记代码
-    None,                            // 35 签名18+
-    None,                            // 36 错误
-    None,                            // 37 缺点
-];
-
-/// 「类型*」列的下拉合法值：逐字抄自当前模板 `validation` 表 `T1:T22`。
-/// Ozon 按精确文本匹配，字典外的值一律报「选择的属性值无效」。
-/// 换模板时同步更新这里（下拉选项与导出校验都以此为准）。
-/// 注：模板 T9/T20 原文带尾空格，这里统一 trim 后存，写入与下拉都用干净值。
-pub const TEMPLATE_TYPE_OPTIONS: &[&str] = &[
-    "垃圾桶",
-    "垃圾袋",
-    "家用水舀",
-    "户外垃圾桶",
-    "晒衣绳",
-    "水桶",
-    "水桶配件",
-    "水槽垫",
-    "水槽漏勺",
-    "水槽网",
-    "洗衣夹",
-    "洗衣板",
-    "洗衣球",
-    "洗衣篮",
-    "洗衣粉容器",
-    "洗衣袋",
-    "盆",
-    "碗碟架",
-    "管道疏通弹簧",
-    "餐具收纳架",
-    "餐具收纳盒",
-    "马桶疏通器",
-];
-
-/// 把用户输入（或草稿类目名）解析成字典内的合法值；不在字典里返回 `None`。
-/// 运行时从模板 `validation` 表动态解析出的类型字典（进程内缓存一次）。
-/// 解析失败（模板损坏/结构变化）时回退到内置 22 类目枚举，保证现有功能不回归。
-/// 当前模板的「类型*」合法值（动态解析，trim 后存储）。
-/// 每次调用按模板路径解析（xlsx 解析为毫秒级、调用频率低），天然支持切换模板即时生效。
-pub fn type_options() -> Vec<String> {
-    let bytes = ozon_template_xlsx::current_template_bytes();
-    let parsed = ozon_template_xlsx::parse_type_options_from_xlsx(&bytes);
-    if parsed.is_empty() {
-        TEMPLATE_TYPE_OPTIONS
-            .iter()
-            .map(|s| s.to_string())
-            .collect()
-    } else {
-        parsed
-    }
-}
-
-/// 校验用户选择的「类型*」值是否在当前模板字典内（不在字典里返回 `None`）。
-/// 字典来自模板 `validation` 表，不再写死；换模板后自动生效。
-pub fn resolve_type_value(input: &str) -> Option<String> {
-    let t = input.trim();
-    if t.is_empty() {
+/// 把模板列头文本映射到字段键。不同分类模板的列顺序/列头文字不同，故按列头
+/// 文本子串匹配，而非写死列序；未匹配到的列（付费项、HS编码、照片货号等）
+/// 在导出时保持空白。
+fn field_key_from_header(header: &str) -> Option<FieldKey> {
+    let h = header.trim();
+    if h.is_empty() {
         return None;
     }
-    type_options().into_iter().find(|v| v.trim() == t)
+    // 精确/主键优先：避免子串误匹配（如“照片货号”不应匹配“货号”；"SKU"列头精确等于"SKU"）。
+    if h == "SKU" {
+        return Some(FieldKey::Sku);
+    }
+    if h.contains("照片货号") {
+        return None;
+    }
+    if h.contains("货号") {
+        return Some(FieldKey::OfferId);
+    }
+    if h.contains("商品名称") {
+        return Some(FieldKey::Name);
+    }
+    if h.contains("最高价格") {
+        return Some(FieldKey::Price);
+    }
+    if h.contains("划线价") {
+        return Some(FieldKey::OldPrice);
+    }
+    if h.contains("条形码") {
+        return Some(FieldKey::Barcode);
+    }
+    if h.contains("毛重") {
+        return Some(FieldKey::Weight);
+    }
+    if h.contains("包装宽度") {
+        return Some(FieldKey::Width);
+    }
+    if h.contains("包装高度") {
+        return Some(FieldKey::Height);
+    }
+    if h.contains("包装长度") {
+        return Some(FieldKey::Length);
+    }
+    if h.contains("主图链接") {
+        return Some(FieldKey::PrimaryImage);
+    }
+    if h.contains("附加图片链接") {
+        return Some(FieldKey::ExtraImages);
+    }
+    if h.contains("品牌") {
+        return Some(FieldKey::Brand);
+    }
+    if h.contains("型号") {
+        return Some(FieldKey::ModelName);
+    }
+    if h.contains("颜色名称") {
+        return Some(FieldKey::ColorName);
+    }
+    if h.contains("商品颜色") {
+        return Some(FieldKey::Color);
+    }
+    if h.contains("类型") {
+        return Some(FieldKey::Type);
+    }
+    if h.contains("商品重量") {
+        return Some(FieldKey::ProductWeight);
+    }
+    if h.contains("主题标签") {
+        return Some(FieldKey::SubjectTags);
+    }
+    if h.contains("简介") {
+        return Some(FieldKey::Description);
+    }
+    if h.contains("富内容") {
+        return Some(FieldKey::RichContent);
+    }
+    if h.contains("组合成类似的产品") {
+        return Some(FieldKey::GroupName);
+    }
+    if h.contains("材料") {
+        return Some(FieldKey::Material);
+    }
+    if h.contains("保证") {
+        return Some(FieldKey::Warranty);
+    }
+    if h.contains("原产国") {
+        return Some(FieldKey::Country);
+    }
+    if h.contains("配套") {
+        return Some(FieldKey::PackageContents);
+    }
+    None
 }
 
 /// 模板字段键。
@@ -187,15 +184,34 @@ fn is_numeric_field(f: FieldKey) -> bool {
     )
 }
 
-/// 由列定义构建「字段键 → 列号(1-based)」映射。
-fn build_column_map() -> HashMap<FieldKey, u32> {
+/// 由模板「模板」主表第 2 行的列头动态构建「字段键 → 列号(1-based)」映射。
+fn build_column_map(headers: &[Option<String>]) -> HashMap<FieldKey, u32> {
     let mut map = HashMap::new();
-    for (idx, key) in COLUMN_FIELDS.iter().enumerate() {
-        if let Some(k) = key {
-            map.insert(*k, idx as u32 + 1);
+    for (i, header) in headers.iter().enumerate() {
+        let col = (i + 1) as u32;
+        if let Some(h) = header {
+            if let Some(k) = field_key_from_header(h) {
+                map.insert(k, col);
+            }
         }
     }
     map
+}
+
+/// 从给定模板动态解析「类型*」下拉合法值；不再回退到写死的类目列表，避免
+/// 把一分类的值错填到另一分类。解析为空返回空 `Vec`。
+pub fn type_options(template: &[u8]) -> Vec<String> {
+    ozon_template_xlsx::parse_type_options_from_xlsx(template)
+}
+
+/// 校验用户选择的「类型*」值是否在给定模板字典内（不在字典里返回 `None`）。
+/// 字典来自模板 `validation` 表，不再写死；换模板后自动生效。
+pub fn resolve_type_value(template: &[u8], input: &str) -> Option<String> {
+    let t = input.trim();
+    if t.is_empty() {
+        return None;
+    }
+    type_options(template).into_iter().find(|v| v.trim() == t)
 }
 
 /// 把可能是 JSON 字符串的值规整成对象；其余情况返回 `{}`。
@@ -359,10 +375,12 @@ fn safe_rich_content(
 
 /// 把草稿映射为「字段键 → 字符串值」。纯函数，便于单测。
 /// `type_override` 是用户在下载面板显式选择的「类型*」值，必须是模板字典内的合法值。
+/// `template` 用于从模板 validation 表动态解析「类型*」字典，不再写死。
 fn map_draft_to_fields(
     draft: &Value,
     rate: f64,
     type_override: Option<&str>,
+    template: &[u8],
 ) -> HashMap<FieldKey, String> {
     let mut m: HashMap<FieldKey, String> = HashMap::new();
     // 仓储层已把 extra_data 平铺到顶层；同时保留嵌套读取，兼容直接构造的草稿对象。
@@ -514,7 +532,7 @@ fn map_draft_to_fields(
     // 用户在下载面板显式选定的值优先；否则只有草稿类目名恰好是字典值时才填。
     // 匹配不上宁可留空，绝不把厨房电器硬塞成「垃圾桶」（会触发类目错放封锁）。
     let type_name = type_override
-        .and_then(resolve_type_value)
+        .and_then(|v| resolve_type_value(template, v))
         .map(|v| v.to_string())
         .unwrap_or_else(|| {
             let from_attr = attr_match(&attr_by_name, &["类型", "тип товара"]);
@@ -523,7 +541,7 @@ fn map_draft_to_fields(
             } else {
                 from_attr
             };
-            resolve_type_value(&candidate)
+            resolve_type_value(template, &candidate)
                 .map(|v| v.to_string())
                 .unwrap_or_default()
         });
@@ -751,9 +769,11 @@ fn trim_num(v: f64) -> String {
 
 /// 导出入口：按 ids 取草稿，注入模板后返回 xlsx 字节流。
 /// `type_override` 为下载面板显式选定的「类型*」值；非法值由 handler 提前拦下。
+/// `template` 为当前生效的 Ozon 模板字节（通用模板，动态读取表头/字典/样式/列布局）。
 pub async fn export_drafts_xlsx(
     ids: &[i64],
     type_override: Option<&str>,
+    template: &[u8],
 ) -> Result<Vec<u8>, String> {
     if ids.is_empty() {
         return Err("未指定要导出的草稿 id".to_string());
@@ -765,38 +785,207 @@ pub async fn export_drafts_xlsx(
         return Err("未找到对应的草稿（id 可能无效或已被删除）".to_string());
     }
     let rate = exchange::current_rate();
-    build_xlsx_bytes(&drafts, rate, type_override)
+    build_xlsx_bytes(&drafts, rate, type_override, template).await
 }
 
 /// 纯函数：把若干草稿（已取自 DB 的 `Value`）按模板列位写入模板文件。
 /// 抽出来便于单元测试（不依赖 DB）。
-fn build_xlsx_bytes(
+///
+/// 无 SKU 变体时保持「一草稿一行」旧行为；有 SKU 变体时按变体展开多行，
+/// 每行一个变体，共享主商品字段，变体特有字段（sku/barcode/price/color/size/weight/图片等）
+/// 来自 `listing_draft_skus` 子表。
+async fn build_xlsx_bytes(
     drafts: &[Value],
     rate: f64,
     type_override: Option<&str>,
+    template: &[u8],
 ) -> Result<Vec<u8>, String> {
-    let column_map = build_column_map();
-    let mut rows = Vec::with_capacity(drafts.len());
-    for (i, draft) in drafts.iter().enumerate() {
-        let fields = map_draft_to_fields(draft, rate, type_override);
-        let mut cells = vec![CellValue::Empty; COLUMN_FIELDS.len()];
-        // 列 1：№ 行号（数值）。
-        cells[0] = CellValue::Number((i + 1).to_string());
-        for (field, &col) in &column_map {
-            let idx = (col - 1) as usize;
-            let value = fields.get(field).cloned().unwrap_or_default();
-            cells[idx] = if value.is_empty() {
-                CellValue::Empty
-            } else if is_numeric_field(*field) {
-                CellValue::Number(value)
-            } else {
-                CellValue::Text(value)
-            };
+    let headers = ozon_template_xlsx::parse_sheet1_headers(template)?;
+    let column_map = build_column_map(&headers);
+    let max_col = headers.len() as u32;
+
+    let mut rows = Vec::new();
+    let mut row_seq = 0u32;
+    for draft in drafts.iter() {
+        let draft_rows =
+            expand_draft_to_rows(draft, rate, type_override, template, &column_map, max_col)
+                .await?;
+        for mut cells in draft_rows {
+            row_seq += 1;
+            // 列 1：№ 行号（数值）。
+            cells[0] = CellValue::Number(row_seq.to_string());
+            rows.push(cells);
         }
-        rows.push(cells);
     }
-    let template = ozon_template_xlsx::current_template_bytes();
-    ozon_template_xlsx::inject_into_template(&template, &rows)
+
+    ozon_template_xlsx::inject_into_template(template, &rows)
+}
+
+/// 把「字段键 → 值」映射按 column_map 填充为 cells（长度 = max_col，第 0 列留空，
+/// 行号由 `inject_into_template` 自动按数据行顺序填写）。
+fn fields_to_cells(
+    fields: &HashMap<FieldKey, String>,
+    column_map: &HashMap<FieldKey, u32>,
+    max_col: u32,
+) -> Vec<CellValue> {
+    let mut cells = vec![CellValue::Empty; max_col as usize];
+    for (field, &col) in column_map {
+        let idx = (col - 1) as usize;
+        if idx >= cells.len() {
+            continue;
+        }
+        let value = fields.get(field).cloned().unwrap_or_default();
+        cells[idx] = if value.is_empty() {
+            CellValue::Empty
+        } else if is_numeric_field(*field) {
+            CellValue::Number(value)
+        } else {
+            CellValue::Text(value)
+        };
+    }
+    cells
+}
+
+/// 把单个变体（listing_draft_skus 子表的一行）提取为会覆盖主商品字段的字段值。
+/// 变体特有字段：sku/barcode/price/color_name/color/size/weight_g/width_mm/height_mm/length_mm/图片。
+fn sku_field_overrides(rate: f64, sku: &Value) -> HashMap<FieldKey, String> {
+    let mut m: HashMap<FieldKey, String> = HashMap::new();
+
+    // SKU 货号（模板 G 列 origin_sku）：优先取变体各自的 sku/source_sku，最后才回退 offer_id。
+    // offer_id 在变体子表中常被前端默认填成草稿级别货号（所有变体相同），
+    // 不能优先于 sku/source_sku，否则多行货号会全部回落到同一个值。
+    let sku_val = pick_str(&[sku], &["sku", "source_sku", "offer_id"]);
+    if !sku_val.is_empty() {
+        m.insert(FieldKey::Sku, sku_val);
+    }
+
+    // 条形码。
+    let barcode = pick_str(&[sku], &["barcode", "barcode_ean"]);
+    if !barcode.is_empty() {
+        m.insert(FieldKey::Barcode, barcode);
+    }
+
+    // 变体三价口径（RUB → CNY 折算，同主商品规则）：
+    // 「最高价格」← 黑标价(blackPrice/price)，「划线价」← 划线价(originalPrice/old_price)。
+    // Ozon 官方模板无「Ozon 卡价」列，完整三价见附带的「采集明细 xlsx」。
+    let price = pick_num(&[sku], &["blackPrice", "price"]);
+    if price > 0.0 {
+        m.insert(FieldKey::Price, fmt_money(to_cny(price, "RUB", rate)));
+    }
+    let old_price = pick_num(&[sku], &["originalPrice", "old_price"]);
+    if old_price > 0.0 {
+        m.insert(
+            FieldKey::OldPrice,
+            fmt_money(to_cny(old_price, "RUB", rate)),
+        );
+    }
+
+    // 颜色名称 / 商品颜色：分别取对应字段，避免互相覆盖。
+    let color_name = pick_str(&[sku], &["color_name"]);
+    if !color_name.is_empty() {
+        m.insert(FieldKey::ColorName, color_name.clone());
+    }
+    let color = pick_str(&[sku], &["color"]);
+    if !color.is_empty() {
+        m.insert(FieldKey::Color, color);
+    }
+
+    // 尺寸（写入型号列，供 Ozon 识别同一商品的不同规格）。
+    let size = pick_str(&[sku], &["size"]);
+    if !size.is_empty() {
+        m.insert(FieldKey::ModelName, size);
+    }
+
+    // 毛重 / 包装尺寸。
+    let weight_g = pick_num(&[sku], &["weight_g"]);
+    if weight_g > 0.0 {
+        m.insert(FieldKey::Weight, fmt_num(weight_g));
+    }
+    let width_mm = pick_num(&[sku], &["width_mm"]);
+    if width_mm > 0.0 {
+        m.insert(FieldKey::Width, fmt_num(width_mm));
+    }
+    let height_mm = pick_num(&[sku], &["height_mm"]);
+    if height_mm > 0.0 {
+        m.insert(FieldKey::Height, fmt_num(height_mm));
+    }
+    let length_mm = pick_num(&[sku], &["length_mm"]);
+    if length_mm > 0.0 {
+        m.insert(FieldKey::Length, fmt_num(length_mm));
+    }
+
+    // 主图 / 附加图片。
+    let image = pick_str(&[sku], &["image"]);
+    if !image.is_empty() {
+        m.insert(FieldKey::PrimaryImage, image.clone());
+    }
+    let images: Vec<String> = sku
+        .get("images")
+        .and_then(|v| v.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                .filter(|u| !image.is_empty() && *u != image)
+                .collect()
+        })
+        .unwrap_or_default();
+    if !images.is_empty() {
+        m.insert(FieldKey::ExtraImages, images.join("\n"));
+    }
+
+    m
+}
+
+/// 把单个草稿展开为 xlsx 数据行（cells 按模板列 1..max_col 顺序，不含行号）。
+/// 无 SKU 变体时返回一行（保持旧行为）；有 SKU 变体时按变体展开多行，
+/// 每行共享主商品字段，变体特有字段覆盖主商品对应字段。
+async fn expand_draft_to_rows(
+    draft: &Value,
+    rate: f64,
+    type_override: Option<&str>,
+    template: &[u8],
+    column_map: &HashMap<FieldKey, u32>,
+    max_col: u32,
+) -> Result<Vec<Vec<CellValue>>, String> {
+    let base_fields = map_draft_to_fields(draft, rate, type_override, template);
+    let draft_id = pick_num(&[draft], &["id"]) as i64;
+
+    let skus = DraftSkuRepo::list_for_draft(draft_id)
+        .await
+        .map_err(|e| format!("读取 SKU 变体失败: {}", e))?;
+
+    if skus.is_empty() {
+        Ok(vec![fields_to_cells(&base_fields, column_map, max_col)])
+    } else {
+        let mut rows = Vec::with_capacity(skus.len());
+        let base_sku = {
+            let s = base_fields.get(&FieldKey::Sku).cloned().unwrap_or_default();
+            if s.is_empty() {
+                pick_str(&[draft], &["offer_id"])
+            } else {
+                s
+            }
+        };
+        for (idx, sku) in skus.iter().enumerate() {
+            let mut fields = base_fields.clone();
+            let overrides = sku_field_overrides(rate, sku);
+            // 变体未提供各自 SKU 时，基于基础货号加变体序号生成唯一货号，
+            // 避免多行货号重复（Ozon 按 G列 origin_sku 识别同一商品的不同 SKU 变体）。
+            if !overrides.contains_key(&FieldKey::Sku) && !base_sku.is_empty() {
+                fields.insert(FieldKey::Sku, format!("{}-{}", base_sku, idx + 1));
+            }
+            for (k, v) in &overrides {
+                fields.insert(*k, v.clone());
+                // 模板中「货号」列头映射到 FieldKey::OfferId（而非 FieldKey::Sku）；
+                // 变体有各自货号时需同步到 OfferId 字段，确保「货号」列显示变体各自货号。
+                if *k == FieldKey::Sku {
+                    fields.insert(FieldKey::OfferId, v.clone());
+                }
+            }
+            rows.push(fields_to_cells(&fields, column_map, max_col));
+        }
+        Ok(rows)
+    }
 }
 
 #[cfg(test)]

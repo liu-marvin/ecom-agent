@@ -254,9 +254,13 @@ function buildInitialDraft(product, enrichmentJob = null, selectedSource = null)
   // 变体：采集侧给的是 sku/名称/图/货号（+ 颜色/尺寸）。价格、采购价这些商业字段
   // Ozon 竞品页不下发，先把商品级售价/划线价作为默认值填进去，避免整列空白，
   // 再用表格里的「同步首个」按钮统一调价。
+  // 变体来源优先级：variants（旧路径，snake_case）> ozon_variants（深度采集写入，camelCase）> skus（兜底）。
+  // 深度采集把每个 SKU 的真实三价/尺寸/重量写入 ozon_variants，必须优先读取，否则编辑器看不到。
   const rawVariants = safeJsonArray(product.variants).length
     ? safeJsonArray(product.variants)
-    : safeJsonArray(product.skus);
+    : safeJsonArray(product.ozon_variants).length
+      ? safeJsonArray(product.ozon_variants)
+      : safeJsonArray(product.skus);
   const defaultVariantPrice = product.price_rub ?? product.my_price ?? product.price ?? '';
   const defaultVariantOldPrice = product.collection_price ?? product.old_price ?? '';
   // 采购价来自货源（1688）侧，商品级已采到时给 SKU 默认值，避免整列空白。
@@ -282,12 +286,16 @@ function buildInitialDraft(product, enrichmentJob = null, selectedSource = null)
       sku_name: v.sku_name || v.name || '',
       offer_id: v.offer_id || v.articul || '',
       purchase_price: v.purchase_price ?? defaultVariantCost,
-      price: v.price ?? defaultVariantPrice,
-      old_price: v.old_price ?? defaultVariantOldPrice,
-      // 尺寸：变体自有值 > 采集的商品级值
-      length_mm: v.length_mm ?? vDims.length_mm ?? productDims.length_mm ?? '',
-      width_mm: v.width_mm ?? vDims.width_mm ?? productDims.width_mm ?? '',
-      height_mm: v.height_mm ?? vDims.height_mm ?? productDims.height_mm ?? '',
+      // 售价/划线价：变体自有值（深度采集已补全各 SKU 各自黑标/卡价/划线价）优先，
+      // 缺省再回落到商品级值，避免整列被迫填成同一个数。
+      price: v.price ?? v.blackPrice ?? defaultVariantPrice,
+      old_price: v.old_price ?? v.originalPrice ?? defaultVariantOldPrice,
+      // 重量：各 SKU 各自采集值，未采到留空（前端呈现为空白，供人工补填）。
+      weight_g: v.weight_g ?? v.weightG ?? '',
+      // 尺寸：变体自有值 > 探针平铺值 > 采集的商品级值
+      length_mm: v.length_mm ?? v.lengthMm ?? vDims.length_mm ?? productDims.length_mm ?? '',
+      width_mm: v.width_mm ?? v.widthMm ?? vDims.width_mm ?? productDims.width_mm ?? '',
+      height_mm: v.height_mm ?? v.heightMm ?? vDims.height_mm ?? productDims.height_mm ?? '',
     };
   });
 
@@ -1473,19 +1481,20 @@ export default function ProductEditor({ productId, draftId = null, shopId: propS
     });
   };
 
-  /** 同首行：把第 1 个 SKU 的长×宽×高同步到其余 SKU（图4「同首行」按钮）。 */
-  const handleSyncVariantDims = () => {
+  /** 同首行：把第 1 个 SKU 的长×宽×高与重量同步到其余 SKU（图4「同首行」按钮）。 */
+  const handleSyncVariantSpecs = () => {
     setDraft((prev) => {
       if (!prev) return null;
       const variants = Array.isArray(prev.variants) ? [...prev.variants] : [];
       if (!variants.length) return prev;
       const first = variants[0] || {};
-      const dims = {
+      const spec = {
         length_mm: first.length_mm ?? '',
         width_mm: first.width_mm ?? '',
         height_mm: first.height_mm ?? '',
+        weight_g: first.weight_g ?? '',
       };
-      return { ...prev, variants: variants.map((v) => ({ ...v, ...dims })) };
+      return { ...prev, variants: variants.map((v) => ({ ...v, ...spec })) };
     });
   };
 
@@ -4523,144 +4532,177 @@ export default function ProductEditor({ productId, draftId = null, shopId: propS
                               type="button"
                               className="pe-th-btn"
                               title="把第 1 个 SKU 的长宽高同步到其余 SKU"
-                              onClick={handleSyncVariantDims}
+                              onClick={handleSyncVariantSpecs}
                             >
                               同首行
                             </button>
                           </span>
                         </th>
+                        <th>
+                          <span className="pe-th-flex">
+                            重量（g）
+                            <button
+                              type="button"
+                              className="pe-th-btn"
+                              title="把第 1 个 SKU 的重量同步到其余 SKU"
+                              onClick={handleSyncVariantSpecs}
+                            >
+                              同首行
+                            </button>
+                          </span>
+                        </th>
+                        <th>预计利润（¥ / 毛利率）</th>
                         <th>操作</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {variants.map((v, idx) => (
-                        <tr key={idx}>
-                          <td>{idx + 1}</td>
-                          <td>
-                            <input
-                              type="text"
-                              value={v.sku_name || v.name || ''}
-                              onChange={(e) => updateVariant(idx, 'sku_name', e.target.value)}
-                              placeholder="如：红色-M"
-                            />
-                          </td>
-                          <td>
-                            {/* 横向布局：图片在左，处理下拉 + 更换图片按钮在右 */}
-                            <div className="pe-variant-img-cell">
-                              <div className="pe-variant-img-thumb-wrap">
-                                {v.image ? (
-                                  <SafeImage
-                                    src={v.image}
-                                    alt=""
-                                    className="pe-variant-thumb"
-                                    onClick={() => setPreviewImage(v.image)}
-                                  />
-                                ) : (
-                                  <span className="pe-variant-thumb-empty">—</span>
-                                )}
+                      {variants.map((v, idx) => {
+                        const variantProfit = computeVariantProfit(v, product);
+                        return (
+                          <tr key={idx}>
+                            <td>{idx + 1}</td>
+                            <td>
+                              <input
+                                type="text"
+                                value={v.sku_name || v.name || ''}
+                                onChange={(e) => updateVariant(idx, 'sku_name', e.target.value)}
+                                placeholder="如：红色-M"
+                              />
+                            </td>
+                            <td>
+                              {/* 横向布局：图片在左，处理下拉 + 更换图片按钮在右 */}
+                              <div className="pe-variant-img-cell">
+                                <div className="pe-variant-img-thumb-wrap">
+                                  {v.image ? (
+                                    <SafeImage
+                                      src={v.image}
+                                      alt=""
+                                      className="pe-variant-thumb"
+                                      onClick={() => setPreviewImage(v.image)}
+                                    />
+                                  ) : (
+                                    <span className="pe-variant-thumb-empty">—</span>
+                                  )}
+                                </div>
+                                <div className="pe-variant-img-actions">
+                                  {/* 主图处理：不处理 / 重绘 / 中转俄 / 英转俄 */}
+                                  <select
+                                    value={v.image_process || 'none'}
+                                    onChange={(e) => updateVariant(idx, 'image_process', e.target.value)}
+                                    className="pe-variant-img-select"
+                                    title="主图处理方式"
+                                    aria-label={`第 ${idx + 1} 个 SKU 主图处理方式`}
+                                  >
+                                    <option value="none">不处理</option>
+                                    <option value="redraw">重绘</option>
+                                    <option value="zh2ru">中转俄</option>
+                                    <option value="en2ru">英转俄</option>
+                                  </select>
+                                  {/* 更换图片：点击打开网格选图弹窗 */}
+                                  <button
+                                    type="button"
+                                    className="pe-variant-img-change"
+                                    onClick={() => setVariantImagePickerIdx(idx)}
+                                    title="从采集/生成的图片中选择一张作为该 SKU 主图"
+                                  >
+                                    更换图片
+                                  </button>
+                                </div>
                               </div>
-                              <div className="pe-variant-img-actions">
-                                {/* 主图处理：不处理 / 重绘 / 中转俄 / 英转俄 */}
-                                <select
-                                  value={v.image_process || 'none'}
-                                  onChange={(e) => updateVariant(idx, 'image_process', e.target.value)}
-                                  className="pe-variant-img-select"
-                                  title="主图处理方式"
-                                  aria-label={`第 ${idx + 1} 个 SKU 主图处理方式`}
-                                >
-                                  <option value="none">不处理</option>
-                                  <option value="redraw">重绘</option>
-                                  <option value="zh2ru">中转俄</option>
-                                  <option value="en2ru">英转俄</option>
-                                </select>
-                                {/* 更换图片：点击打开网格选图弹窗 */}
-                                <button
-                                  type="button"
-                                  className="pe-variant-img-change"
-                                  onClick={() => setVariantImagePickerIdx(idx)}
-                                  title="从采集/生成的图片中选择一张作为该 SKU 主图"
-                                >
-                                  更换图片
-                                </button>
+                            </td>
+                            <td>
+                              <input
+                                type="text"
+                                value={v.offer_id || v.articul || ''}
+                                onChange={(e) => updateVariant(idx, 'offer_id', e.target.value)}
+                              />
+                            </td>
+                            <td>
+                              <input
+                                type="text"
+                                value={v.barcode || ''}
+                                onChange={(e) => updateVariant(idx, 'barcode', e.target.value)}
+                              />
+                            </td>
+                            <td>
+                              <input
+                                type="number"
+                                step="0.01"
+                                value={v.purchase_price ?? ''}
+                                onChange={(e) => updateVariant(idx, 'purchase_price', safeNumber(e.target.value))}
+                              />
+                            </td>
+                            <td>
+                              <input
+                                type="number"
+                                step="0.01"
+                                value={v.price ?? ''}
+                                onChange={(e) => updateVariant(idx, 'price', safeNumber(e.target.value))}
+                              />
+                            </td>
+                            <td>
+                              <input
+                                type="number"
+                                step="0.01"
+                                value={v.old_price ?? ''}
+                                onChange={(e) => updateVariant(idx, 'old_price', safeNumber(e.target.value))}
+                              />
+                            </td>
+                            {/* 尺寸：图4样式 长×宽×高(mm)，默认值已在 buildInitialDraft 里从采集尺寸填充 */}
+                            <td>
+                              <div className="pe-variant-dims">
+                                <input
+                                  type="number"
+                                  min="0"
+                                  value={v.length_mm ?? ''}
+                                  onChange={(e) => updateVariant(idx, 'length_mm', safeNumber(e.target.value))}
+                                  placeholder="长"
+                                  title="长 (mm)"
+                                />
+                                <span>×</span>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  value={v.width_mm ?? ''}
+                                  onChange={(e) => updateVariant(idx, 'width_mm', safeNumber(e.target.value))}
+                                  placeholder="宽"
+                                  title="宽 (mm)"
+                                />
+                                <span>×</span>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  value={v.height_mm ?? ''}
+                                  onChange={(e) => updateVariant(idx, 'height_mm', safeNumber(e.target.value))}
+                                  placeholder="高"
+                                  title="高 (mm)"
+                                />
                               </div>
-                            </div>
-                          </td>
-                          <td>
-                            <input
-                              type="text"
-                              value={v.offer_id || v.articul || ''}
-                              onChange={(e) => updateVariant(idx, 'offer_id', e.target.value)}
-                            />
-                          </td>
-                          <td>
-                            <input
-                              type="text"
-                              value={v.barcode || ''}
-                              onChange={(e) => updateVariant(idx, 'barcode', e.target.value)}
-                            />
-                          </td>
-                          <td>
-                            <input
-                              type="number"
-                              step="0.01"
-                              value={v.purchase_price ?? ''}
-                              onChange={(e) => updateVariant(idx, 'purchase_price', safeNumber(e.target.value))}
-                            />
-                          </td>
-                          <td>
-                            <input
-                              type="number"
-                              step="0.01"
-                              value={v.price ?? ''}
-                              onChange={(e) => updateVariant(idx, 'price', safeNumber(e.target.value))}
-                            />
-                          </td>
-                          <td>
-                            <input
-                              type="number"
-                              step="0.01"
-                              value={v.old_price ?? ''}
-                              onChange={(e) => updateVariant(idx, 'old_price', safeNumber(e.target.value))}
-                            />
-                          </td>
-                          {/* 尺寸：图4样式 长×宽×高(mm)，默认值已在 buildInitialDraft 里从采集尺寸填充 */}
-                          <td>
-                            <div className="pe-variant-dims">
+                            </td>
+                            <td>
                               <input
                                 type="number"
+                                step="0.01"
                                 min="0"
-                                value={v.length_mm ?? ''}
-                                onChange={(e) => updateVariant(idx, 'length_mm', safeNumber(e.target.value))}
-                                placeholder="长"
-                                title="长 (mm)"
+                                value={v.weight_g ?? ''}
+                                onChange={(e) => updateVariant(idx, 'weight_g', safeNumber(e.target.value))}
+                                placeholder="重量 g"
+                                title="重量 (g)"
                               />
-                              <span>×</span>
-                              <input
-                                type="number"
-                                min="0"
-                                value={v.width_mm ?? ''}
-                                onChange={(e) => updateVariant(idx, 'width_mm', safeNumber(e.target.value))}
-                                placeholder="宽"
-                                title="宽 (mm)"
-                              />
-                              <span>×</span>
-                              <input
-                                type="number"
-                                min="0"
-                                value={v.height_mm ?? ''}
-                                onChange={(e) => updateVariant(idx, 'height_mm', safeNumber(e.target.value))}
-                                placeholder="高"
-                                title="高 (mm)"
-                              />
-                            </div>
-                          </td>
-                          <td>
-                            <button type="button" className="btn xs danger" onClick={() => removeVariant(idx)}>
-                              删除
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
+                            </td>
+                            <td className="num">
+                              {variantProfit
+                                ? `¥${variantProfit.profit.toFixed(2)} / ${(variantProfit.margin * 100).toFixed(0)}%`
+                                : '—'}
+                            </td>
+                            <td>
+                              <button type="button" className="btn xs danger" onClick={() => removeVariant(idx)}>
+                                删除
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>

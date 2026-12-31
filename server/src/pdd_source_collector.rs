@@ -1144,10 +1144,7 @@ impl PddSourceCollector {
             );
             return None;
         }
-        println!(
-            "[拼多多] 已在批发站搜索页，跳过整页导航: {}",
-            state.brief()
-        );
+        println!("[拼多多] 已在批发站搜索页，跳过整页导航: {}", state.brief());
         Some(state)
     }
 
@@ -1188,20 +1185,14 @@ impl PddSourceCollector {
                             .and_then(|x| x.as_str())
                             .unwrap_or("未知原因")
                             .to_string();
-                        println!(
-                            "[拼多多] 第{}次导航批发站搜索页失败: {}",
-                            attempt, err
-                        );
+                        println!("[拼多多] 第{}次导航批发站搜索页失败: {}", attempt, err);
                         last = None;
                         tokio::time::sleep(Duration::from_secs(1)).await;
                         continue;
                     }
                 }
                 Err(e) => {
-                    println!(
-                        "[拼多多] 第{}次导航批发站搜索页 RPC 失败: {}",
-                        attempt, e
-                    );
+                    println!("[拼多多] 第{}次导航批发站搜索页 RPC 失败: {}", attempt, e);
                     tokio::time::sleep(Duration::from_secs(1)).await;
                     continue;
                 }
@@ -1219,11 +1210,7 @@ impl PddSourceCollector {
                     }
                 }
             };
-            println!(
-                "[拼多多] 第{}次页面自检: {}",
-                attempt,
-                state.brief()
-            );
+            println!("[拼多多] 第{}次页面自检: {}", attempt, state.brief());
 
             if !state.on_pdd() {
                 last = Some(state);
@@ -1246,11 +1233,7 @@ impl PddSourceCollector {
             // 频控兜底页：页面结构没变、账号也是登录态，硬等水合窗口只会白等 12s。
             // 必须前移成明确错误并开启冷却，避免后续 SKU 继续打请求。
             if state.is_rate_limited() {
-                println!(
-                    "[拼多多] 第{}次自检命中频控页: {}",
-                    attempt,
-                    state.brief()
-                );
+                println!("[拼多多] 第{}次自检命中频控页: {}", attempt, state.brief());
                 self.start_cooldown();
                 return Err("rate-limited".to_string());
             }
@@ -1311,18 +1294,12 @@ impl PddSourceCollector {
                 let u = v.get("u").and_then(|x| x.as_str()).unwrap_or("");
                 let t = v.get("t").and_then(|x| x.as_str()).unwrap_or("");
                 if is_login_wall(u, t) {
-                    println!(
-                        "[拼多多] 检测到登录墙: {}（请先在拼多多窗口完成登录）",
-                        u
-                    );
+                    println!("[拼多多] 检测到登录墙: {}（请先在拼多多窗口完成登录）", u);
                     return PddWaitOutcome::Failed("login-wall".to_string());
                 }
                 // 结果页弹出滑块验证：不能继续等结果，更不能当「无同款」草草结束。
                 if v.get("c").and_then(|x| x.as_bool()) == Some(true) {
-                    println!(
-                        "[拼多多] 结果页出现滑块验证（url={}），停止等待",
-                        u
-                    );
+                    println!("[拼多多] 结果页出现滑块验证（url={}），停止等待", u);
                     // O6 通道埋点（链 A）：滑块在结果页等待阶段新产生，标注 chain=a，
                     // 与 wait_human_verify_if_needed() 放弃期的链 B 会话复用跳过区分。
                     // 上一批埋点行按契约保留（不删）；O3 在其后补通道停用与扩展字段。
@@ -1332,10 +1309,7 @@ impl PddSourceCollector {
                 }
                 // 图搜结果页也可能被限流成空壳：不能当「无同款」草草结束。
                 if v.get("r").and_then(|x| x.as_bool()) == Some(true) {
-                    println!(
-                        "[拼多多] 结果页命中频控文案（url={}），开启冷却",
-                        u
-                    );
+                    println!("[拼多多] 结果页命中频控文案（url={}），开启冷却", u);
                     self.start_cooldown();
                     return PddWaitOutcome::Failed("rate-limited".to_string());
                 }
@@ -1454,9 +1428,7 @@ impl PddSourceCollector {
             }
             Err(reason) => {
                 if reason == "login-wall" {
-                    println!(
-                        "[拼多多] 检测到登录墙：请先在拼多多货源窗口完成登录后再采集"
-                    );
+                    println!("[拼多多] 检测到登录墙：请先在拼多多货源窗口完成登录后再采集");
                     return Some(vec![SourceFindResult::Ali1688NotLoggedIn]);
                 }
                 if reason == "captcha" {
@@ -1666,11 +1638,7 @@ impl PddSourceCollector {
                         &format!("条序={}/{} 结果=失败", idx + 1, actual_count),
                     );
                     let msg = format!("{}", e);
-                    println!(
-                        "[拼多多] 进入第 {} 条详情页失败: {}",
-                        idx + 1,
-                        msg
-                    );
+                    println!("[拼多多] 进入第 {} 条详情页失败: {}", idx + 1, msg);
                     results.push(SourceFindResult::PageError(format!(
                         "进入第 {} 条详情页失败: {}",
                         idx + 1,
@@ -1746,10 +1714,7 @@ impl PddSourceCollector {
                 Ok(mut sp) => {
                     sp.platform = "pdd".to_string();
                     if sp.image.is_empty() && !fallback_image.is_empty() {
-                        println!(
-                            "[拼多多] 第 {} 条详情未取到主图，改用结果页卡片图",
-                            idx + 1
-                        );
+                        println!("[拼多多] 第 {} 条详情未取到主图，改用结果页卡片图", idx + 1);
                         sp.image = fallback_image;
                     }
                     Ok(sp)
@@ -1816,11 +1781,7 @@ impl PddSourceCollector {
                     );
                 }
                 SourceFindResult::DetailExtractFailed { reason } => {
-                    println!(
-                        "[拼多多] 第 {} 条详情抽取失败: {}",
-                        idx + 1,
-                        reason
-                    );
+                    println!("[拼多多] 第 {} 条详情抽取失败: {}", idx + 1, reason);
                 }
                 SourceFindResult::PageError(msg) => {
                     println!("[拼多多] 第 {} 条页面异常: {}", idx + 1, msg);
@@ -2029,9 +1990,7 @@ impl PddSourceCollector {
             }
             PddWaitOutcome::Failed(reason) => {
                 if reason == "login-wall" {
-                    println!(
-                        "[拼多多] 检测到登录墙：请先在拼多多货源窗口完成登录后再采集"
-                    );
+                    println!("[拼多多] 检测到登录墙：请先在拼多多货源窗口完成登录后再采集");
                     return vec![SourceFindResult::Ali1688NotLoggedIn];
                 }
                 if reason == "rate-limited" {
@@ -2146,10 +2105,7 @@ fn normalize_detail_targets(hrefs: &[String]) -> Vec<String> {
         if visited.insert(detail_url.clone()) {
             targets.push(detail_url);
         } else {
-            println!(
-                "[拼多多] 跳过重复商品页: gid={}",
-                pdd_goods_id(&detail_url)
-            );
+            println!("[拼多多] 跳过重复商品页: gid={}", pdd_goods_id(&detail_url));
         }
     }
     targets
@@ -2213,10 +2169,7 @@ impl SourceCollector for PddSourceCollector {
         // 用户侧会看到纯白窗口误判成崩溃。失败只告警，不影响本轮已取得的结果。
         let d: &dyn BrowserDriver = self.driver.as_ref();
         if let Err(e) = d.pdd_source_reset().await {
-            log::warn!(
-                "[拼多多] 窗口复位到空闲占位页失败（不影响本轮结果）: {}",
-                e
-            );
+            log::warn!("[拼多多] 窗口复位到空闲占位页失败（不影响本轮结果）: {}", e);
         }
         r
     }

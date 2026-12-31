@@ -413,7 +413,10 @@ mod ai_vote_tests {
     fn test_default_config_single_vote_reject() {
         use crate::domain::relevance::{AiSignalFlags, RelevanceConfig};
         let cfg = RelevanceConfig::default();
-        assert_eq!(cfg.ai_vote_reject_threshold, 1, "默认交叉否决门槛应为 1（单票否决）");
+        assert_eq!(
+            cfg.ai_vote_reject_threshold, 1,
+            "默认交叉否决门槛应为 1（单票否决）"
+        );
         assert!(!cfg.ai_signals.fingerprint, "fingerprint 默认应关闭");
         assert!(cfg.ai_signals.llm_direct, "llm_direct 默认开启（高置信）");
         assert!(

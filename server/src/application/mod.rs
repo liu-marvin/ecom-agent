@@ -234,6 +234,8 @@ pub mod collection_orchestrator;
 pub mod commission_service;
 pub mod config_migration;
 pub mod config_service;
+/// 草稿箱 → 采集明细 xlsx 导出（逐 SKU 三价 / 维度 / 长宽高 / 重量）。
+pub mod draft_detail_xlsx;
 /// 草稿箱 → Ozon 批量上传 xlsx 导出（单条 / 批量，按模板填列）。
 pub mod draft_xlsx_export;
 pub mod enrichment_orchestrator;

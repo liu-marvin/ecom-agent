@@ -155,9 +155,10 @@ pub async fn products_export(Query(q): Query<HashMap<String, String>>) -> impl I
 
 /// `GET /api/listing-drafts/type-options`：「类型*」下拉选项，来自当前 Ozon 模板字典。
 pub async fn draft_type_options() -> impl IntoResponse {
+    let template = core::application::ozon_template_xlsx::current_template_bytes();
     Json(json!({
         "ok": true,
-        "options": core::draft_type_options(),
+        "options": core::draft_type_options(&template),
     }))
 }
 
@@ -433,8 +434,12 @@ pub async fn drafts_export_xlsx(Query(q): Query<HashMap<String, String>>) -> imp
     }
     // 「类型*」只允许模板字典内的值；非法值直接拦下，避免生成注定报错的文件。
     let type_override = q.get("type").map(|s| s.trim()).filter(|s| !s.is_empty());
+    // 浏览器直连请求（_browser=1）由前端 <a download> 兜底下载，后端不再落盘副本，
+    // 避免同机下载目录出现两个重复文件；Tauri 桌面端保持后端落盘。
+    let browser = q.get("_browser").map(|s| s == "1").unwrap_or(false);
+    let template = core::application::ozon_template_xlsx::current_template_bytes();
     if let Some(t) = type_override {
-        if core::resolve_draft_type_value(t).is_none() {
+        if core::resolve_draft_type_value(&template, t).is_none() {
             return (
                 StatusCode::BAD_REQUEST,
                 Json(json!({
@@ -445,14 +450,61 @@ pub async fn drafts_export_xlsx(Query(q): Query<HashMap<String, String>>) -> imp
                 .into_response();
         }
     }
-    match core::export_drafts_xlsx(&ids, type_override).await {
+    match core::export_drafts_xlsx(&ids, type_override, &template).await {
         Ok(bytes) => {
             // 同一个毫秒级文件名同时用于 Content-Disposition、X-Exported-File 与
             // 实际落盘文件（已统一，勿再拆开）：既避免同一秒重复点击覆盖，
             // 也保证「浏览器下载名 = 前端 toast 提示名 = 实际落盘名」三者一致。
             let filename = draft_xlsx_save_filename(&draft_xlsx_save_stamp(chrono::Local::now()));
-            // 同步落盘（带目录降级链）；失败只记日志，不影响下面的 200 + xlsx 响应。
-            let save = save_draft_xlsx_copy(&bytes, &filename);
+            // 浏览器直连时由前端 <a download> 兜底下载，后端不再落盘副本，
+            // 避免同机下载目录出现两个重复文件；Tauri 桌面端保持落盘。
+            let save = if browser {
+                None
+            } else {
+                save_draft_xlsx_copy(&bytes, &filename)
+            };
+            draft_xlsx_success_response(bytes, &filename, save)
+        }
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "ok": false, "error": e })),
+        )
+            .into_response(),
+    }
+}
+
+/// 草稿箱「采集明细 xlsx」下载：逐 SKU 列出三价、变体维度、长宽高、重量。
+/// 与官方模板导出共用落盘/响应头helper，保持 Tauri 与浏览器下载行为一致。
+pub async fn drafts_export_detail_xlsx(
+    Query(q): Query<HashMap<String, String>>,
+) -> impl IntoResponse {
+    let ids: Vec<i64> = q
+        .get("ids")
+        .map(|s| {
+            s.split(',')
+                .filter_map(|p| p.trim().parse::<i64>().ok())
+                .collect()
+        })
+        .unwrap_or_default();
+    if ids.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": "缺少有效的 ids 参数" })),
+        )
+            .into_response();
+    }
+    let browser = q.get("_browser").map(|s| s == "1").unwrap_or(false);
+    match core::export_draft_detail_xlsx(&ids).await {
+        Ok(bytes) => {
+            let filename = format!(
+                "draft_detail_{}.xlsx",
+                draft_xlsx_save_stamp(chrono::Local::now())
+            );
+            let save = if browser {
+                None
+            } else {
+                save_draft_xlsx_copy(&bytes, &filename)
+            };
             draft_xlsx_success_response(bytes, &filename, save)
         }
         Err(e) => (

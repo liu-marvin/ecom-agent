@@ -707,18 +707,24 @@ pub async fn listing_drafts_delete(ids: Vec<i64>) -> Value {
 pub async fn export_drafts_xlsx(
     ids: &[i64],
     type_override: Option<&str>,
+    template: &[u8],
 ) -> Result<Vec<u8>, String> {
-    application::draft_xlsx_export::export_drafts_xlsx(ids, type_override).await
+    application::draft_xlsx_export::export_drafts_xlsx(ids, type_override, template).await
+}
+
+/// `GET /api/listing-drafts/export-detail-xlsx?ids=1,2,3` 的业务入口：导出逐 SKU 采集明细。
+pub async fn export_draft_detail_xlsx(ids: &[i64]) -> Result<Vec<u8>, String> {
+    application::draft_detail_xlsx::export_draft_detail_xlsx(ids).await
 }
 
 /// 草稿箱导出时「类型*」列的合法下拉值（运行时从当前 Ozon 模板 validation 表解析）。
-pub fn draft_type_options() -> Vec<String> {
-    application::draft_xlsx_export::type_options().to_vec()
+pub fn draft_type_options(template: &[u8]) -> Vec<String> {
+    application::draft_xlsx_export::type_options(template).to_vec()
 }
 
 /// 校验用户选择的「类型*」值是否在当前模板字典内。
-pub fn resolve_draft_type_value(v: &str) -> Option<String> {
-    application::draft_xlsx_export::resolve_type_value(v)
+pub fn resolve_draft_type_value(template: &[u8], v: &str) -> Option<String> {
+    application::draft_xlsx_export::resolve_type_value(template, v)
 }
 
 /// 类目同步使用的 Seller 凭证：系统设置（`config` 的 `ozon` 段）优先，

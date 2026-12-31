@@ -38,6 +38,8 @@ fn ensure_columns(conn: &Connection) {
     ensure_ai_listing_optimization_runs_columns(conn);
     ensure_ozon_feedback_tables(conn);
     ensure_ozon_carriage_tables(conn);
+    ensure_product_skus_table(conn);
+    ensure_listing_details_table(conn);
 
     // —— P4：卖点图三段链中间状态 ——
     // 建表语句同时写在 `SCHEMA` 里（新库直接建全），这里再兜一次给旧库；
@@ -66,6 +68,67 @@ fn ensure_ozon_feedback_tables(conn: &Connection) {
     let _ = conn.execute(
         "CREATE UNIQUE INDEX IF NOT EXISTS uq_ozon_feedback_shop_offer \
          ON ozon_product_feedback(shop_id, offer_id)",
+        [],
+    );
+}
+
+/// 为旧库补齐 `product_skus` 表（R3 多 SKU 结构化表，对应 ProductSkuRepository）。
+/// 新库通过 SCHEMA 中的 CREATE TABLE IF NOT EXISTS 直接建全；旧库升级时此处兜底。
+fn ensure_product_skus_table(conn: &Connection) {
+    let _ = conn.execute(
+        "CREATE TABLE IF NOT EXISTS product_skus (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          product_id INTEGER NOT NULL,
+          sku_id TEXT,
+          sku_name TEXT,
+          barcode TEXT,
+          image TEXT,
+          images TEXT,
+          purchase_price REAL,
+          price REAL,
+          old_price REAL,
+          color_name TEXT,
+          color TEXT,
+          size TEXT,
+          weight_g REAL,
+          length_mm REAL,
+          width_mm REAL,
+          height_mm REAL,
+          stock INTEGER,
+          attributes TEXT,
+          sort_order INTEGER DEFAULT 0,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          tenant_id TEXT NOT NULL DEFAULT 'local',
+          workspace_id TEXT NOT NULL DEFAULT 'default'
+        )",
+        [],
+    );
+    let _ = conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_product_skus_product ON product_skus(product_id)",
+        [],
+    );
+}
+
+/// 为旧库补齐 `listing_details` 表（平台详情扩展表，对应 ListingDetailRepository）。
+fn ensure_listing_details_table(conn: &Connection) {
+    let _ = conn.execute(
+        "CREATE TABLE IF NOT EXISTS listing_details (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          product_id INTEGER NOT NULL,
+          platform TEXT NOT NULL,
+          data TEXT NOT NULL DEFAULT '{}',
+          raw TEXT NOT NULL DEFAULT '{}',
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          tenant_id TEXT NOT NULL DEFAULT 'local',
+          workspace_id TEXT NOT NULL DEFAULT 'default',
+          UNIQUE(product_id, platform)
+        )",
+        [],
+    );
+    let _ = conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_listing_details_product ON listing_details(product_id)",
         [],
     );
 }
@@ -311,6 +374,9 @@ const COLLECTED_PRODUCT_COLUMNS: &[&str] = &[
     "blue_ocean_detail TEXT DEFAULT '{}'",
     "is_manual_override INTEGER DEFAULT 0",
     "manual_override_reason TEXT DEFAULT ''",
+    // PDP 类目匹配查询需要的 type_id 列（pdp_field_service/mod.rs 查询 collected_products.type_id）；
+    // 旧库升级时通过 ensure_columns 补齐，避免 "no such column: type_id" 导致详情页加载失败。
+    "type_id INTEGER DEFAULT 0",
 ];
 
 /// 为 `collected_products` 表补齐历史迭代新增的列（幂等：已存在时 SQL 报错被忽略）。
@@ -941,6 +1007,51 @@ CREATE TABLE IF NOT EXISTS product_source_attempts (
   updated_at TEXT DEFAULT ''
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_psa_product_platform ON product_source_attempts(product_id, platform);
+
+-- R3 多 SKU 结构化表：每个 Ozon 变体一行，可按 (product_id, sku_id) 查询/比价。
+CREATE TABLE IF NOT EXISTS product_skus (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  product_id INTEGER NOT NULL,
+  sku_id TEXT,
+  sku_name TEXT,
+  barcode TEXT,
+  image TEXT,
+  images TEXT,
+  purchase_price REAL,
+  price REAL,
+  old_price REAL,
+  color_name TEXT,
+  color TEXT,
+  size TEXT,
+  weight_g REAL,
+  length_mm REAL,
+  width_mm REAL,
+  height_mm REAL,
+  stock INTEGER,
+  attributes TEXT,
+  sort_order INTEGER DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  tenant_id TEXT NOT NULL DEFAULT 'local',
+  workspace_id TEXT NOT NULL DEFAULT 'default'
+);
+CREATE INDEX IF NOT EXISTS idx_product_skus_product ON product_skus(product_id);
+
+-- 平台详情扩展表：按 (product_id, platform) 唯一挂接，避免往 collected_products 宽表加列。
+CREATE TABLE IF NOT EXISTS listing_details (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  product_id INTEGER NOT NULL,
+  platform TEXT NOT NULL,
+  data TEXT NOT NULL DEFAULT '{}',
+  raw TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  tenant_id TEXT NOT NULL DEFAULT 'local',
+  workspace_id TEXT NOT NULL DEFAULT 'default',
+  UNIQUE(product_id, platform)
+);
+CREATE INDEX IF NOT EXISTS idx_listing_details_product ON listing_details(product_id);
+
 CREATE TABLE IF NOT EXISTS shops (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,

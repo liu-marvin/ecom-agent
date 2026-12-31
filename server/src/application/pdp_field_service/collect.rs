@@ -4,13 +4,15 @@
 //! 落库 SQL / 参数构造仍留在 `mod.rs`（与单测守卫同模块，降低误改风险）。
 
 use anyhow::Result;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use crate::browser_driver::BrowserDriver;
 use crate::collectors::{
     build_ozon_listing_detail, parse_ozon_variants, parse_pdp_fields, PdpFields,
 };
-use crate::enrichment_probes::{EXTRACT_OZON_PDP_FIELDS_JS, OZON_SELLER_OFFERS_JS};
+use crate::enrichment_probes::{
+    EXTRACT_OZON_PDP_FIELDS_JS, OZON_PDP_STRUCT_JS, OZON_SELLER_OFFERS_JS,
+};
 use crate::persistence::repositories::{
     ListingDetailRepository, ProductSkuRepository, RusqliteListingDetailRepository,
     RusqliteProductSkuRepository,
@@ -39,7 +41,7 @@ pub(crate) async fn collect_one(driver: &dyn BrowserDriver, t: &Target) -> Outco
             Ok(v) => {
                 let ok = v.get("ok").and_then(|x| x.as_bool()).unwrap_or(false);
                 if ok {
-                    let fields = parse_pdp_fields(&v);
+                    let mut fields = parse_pdp_fields(&v);
                     log::info!(
                         "[PDP] 商品 {}(SKU {}) 深度采集成功: {}",
                         t.product_id,
@@ -53,6 +55,8 @@ pub(crate) async fn collect_one(driver: &dyn BrowserDriver, t: &Target) -> Outco
                             // 列表页毛子 ERP 拿不到跟卖报价分布时，详情页弹层是唯一可靠来源：
                             // 复用当前已打开的页面，在页面内 fetch webSellerList，零额外导航。
                             collect_seller_offers(driver, t).await;
+                            // 变体三价/规格若主页面未下发，逐个打开子 SKU 页面补采（best-effort）。
+                            enrich_variants_from_child_pages(driver, t, &mut fields).await;
                             return Outcome::ok(t.product_id, summarize(&fields, attempt));
                         }
                         Err(e) => {
@@ -192,5 +196,158 @@ async fn persist_variants_and_detail(product_id: i64, f: &PdpFields) {
             product_id,
             e
         );
+    }
+}
+
+/// 主商品 `webAspects` 未下发逐 SKU 三价/规格时，逐个打开子 SKU 页面补采。
+///
+/// 复用同一浏览器指纹，页面内探针取 `price{black,green,original}` 与 `specs{...}`；
+/// 单页失败只告警，连续 2 页失败（风控/改版）提前收工，避免无谓请求。
+async fn enrich_variants_from_child_pages(
+    driver: &dyn BrowserDriver,
+    t: &Target,
+    fields: &mut PdpFields,
+) {
+    const MAX_CHILD_PAGES: usize = 20;
+    let indices: Vec<usize> = fields
+        .variants
+        .iter()
+        .enumerate()
+        .filter(|(_, v)| variant_needs_enrich(v))
+        .map(|(i, _)| i)
+        .take(MAX_CHILD_PAGES)
+        .collect();
+    if indices.is_empty() {
+        return;
+    }
+
+    let mut enriched = 0usize;
+    let mut consecutive_failures = 0usize;
+    for idx in indices {
+        let Some(link) = fields.variants[idx]
+            .get("link")
+            .and_then(|x| x.as_str())
+            .filter(|s| !s.is_empty())
+        else {
+            continue;
+        };
+        if driver.open(link, "").await.is_err() {
+            consecutive_failures += 1;
+        } else {
+            match driver.evaluate(EXTRACT_OZON_PDP_FIELDS_JS).await {
+                Ok(child) if child.get("ok").and_then(|x| x.as_bool()) == Some(true) => {
+                    consecutive_failures = 0;
+                    let child_struct = driver
+                        .evaluate(OZON_PDP_STRUCT_JS)
+                        .await
+                        .unwrap_or(Value::Null);
+                    merge_child_into_variant(&mut fields.variants[idx], &child, &child_struct);
+                    enriched += 1;
+                }
+                _ => consecutive_failures += 1,
+            }
+        }
+        if consecutive_failures >= 2 {
+            break;
+        }
+    }
+
+    if enriched > 0 {
+        if let Err(e) = save_ozon_variants(t.product_id, &fields.variants).await {
+            log::warn!(
+                "[PDP] 商品 {} 回写变体明细失败（已忽略）: {}",
+                t.product_id,
+                e
+            );
+        }
+        persist_variants_and_detail(t.product_id, fields).await;
+        // 恢复主商品页面，避免后续同窗口采集受污染。
+        let _ = driver.open(&t.url, "").await;
+    }
+    log::info!(
+        "[PDP] 商品 {} 变体子页补采: {} 个变体已补齐",
+        t.product_id,
+        enriched
+    );
+}
+
+/// 变体是否缺少三价或规格（缺任一即需要打开子页补采）。
+fn variant_needs_enrich(v: &Value) -> bool {
+    ["cardPrice", "originalPrice", "weightG", "lengthMm"]
+        .iter()
+        .any(|key| v.get(*key).and_then(|x| x.as_f64()).unwrap_or(0.0) <= 0.0)
+}
+
+/// 把子 SKU 页面的主商品级价格与规格回填到变体对象（子页数据更权威，仅写正值）。
+fn merge_child_into_variant(variant: &mut Value, child: &Value, st: &Value) {
+    let Some(obj) = variant.as_object_mut() else {
+        return;
+    };
+    let set_num = |obj: &mut Map<String, Value>, key: &str, val: Option<f64>| {
+        if let Some(n) = val.filter(|x| *x > 0.0) {
+            obj.insert(key.to_string(), json!(n));
+        }
+    };
+    if let Some(p) = child.get("price").and_then(|x| x.as_object()) {
+        let black = p.get("black").and_then(|x| x.as_f64());
+        set_num(obj, "blackPrice", black);
+        if black.unwrap_or(0.0) > 0.0 {
+            obj.insert("price".into(), json!(black));
+        }
+        set_num(obj, "cardPrice", p.get("green").and_then(|x| x.as_f64()));
+        set_num(
+            obj,
+            "originalPrice",
+            p.get("original").and_then(|x| x.as_f64()),
+        );
+    }
+    if let Some(specs) = st.get("specs").and_then(|x| x.as_object()) {
+        for key in ["weightG", "lengthMm", "widthMm", "heightMm"] {
+            set_num(obj, key, specs.get(key).and_then(|x| x.as_f64()));
+        }
+    }
+}
+
+/// 仅回写 `collected_products.ozon_variants`，避免重复执行整表 `save_pdp_fields`。
+async fn save_ozon_variants(product_id: i64, variants: &[Value]) -> Result<(), String> {
+    let json = serde_json::to_string(variants).map_err(|e| e.to_string())?;
+    crate::persistence::blocking::execute_vals_result(
+        "UPDATE collected_products SET ozon_variants=? WHERE id=?".to_string(),
+        vec![json!(json), json!(product_id)],
+    )
+    .await
+    .map(|_| ())
+    .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_merge_child_into_variant() {
+        let mut v = json!({ "sku": "111", "price": 1200 });
+        let child =
+            json!({ "ok": true, "price": { "black": 1350, "green": 1250, "original": 1990 } });
+        let st = json!({ "specs": { "weightG": 320, "lengthMm": 120, "widthMm": 150, "heightMm": 110 } });
+        merge_child_into_variant(&mut v, &child, &st);
+        assert_eq!(v["price"], 1350.0);
+        assert_eq!(v["blackPrice"], 1350.0);
+        assert_eq!(v["cardPrice"], 1250.0);
+        assert_eq!(v["originalPrice"], 1990.0);
+        assert_eq!(v["weightG"], 320.0);
+        assert_eq!(v["lengthMm"], 120.0);
+        assert_eq!(v["widthMm"], 150.0);
+        assert_eq!(v["heightMm"], 110.0);
+    }
+
+    #[test]
+    fn test_variant_needs_enrich() {
+        assert!(variant_needs_enrich(
+            &json!({ "sku": "1", "cardPrice": 100 })
+        ));
+        assert!(!variant_needs_enrich(&json!({
+            "sku": "1", "cardPrice": 100, "originalPrice": 200, "weightG": 300, "lengthMm": 120
+        })));
     }
 }

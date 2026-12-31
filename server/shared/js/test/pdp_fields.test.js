@@ -75,7 +75,9 @@ function fullPage() {
           aspectName: 'Цвет',
           variants: [
             { sku: '111', link: '/product/a-111/', availability: 'inStock', active: true,
-              data: { title: 'Черный', price: '1 200 ₽', coverImage: 'https://ir.ozone.ru/s3/multimedia-x/wc250/c1.jpg', textRs: [{ content: 'Черный' }] } },
+              data: { title: 'Черный', price: '1 200 ₽', cardPrice: '1 100 ₽', originalPrice: '1 500 ₽',
+                weight: '1.2 кг', dimensions: '12 x 15 x 11 см',
+                coverImage: 'https://ir.ozone.ru/s3/multimedia-x/wc250/c1.jpg', textRs: [{ content: 'Черный' }] } },
             { sku: '222', link: '/product/a-222/', availability: 'outOfStock',
               data: { title: 'Белый', price: '1 300 ₽', coverImage: '', searchableText: 'Белый' } },
           ],
@@ -203,6 +205,16 @@ async function main() {
     eq(v1.aspectValues['Размер'], '41-44', '维度二规格值应聚合到同一变体');
     eq(v1.link, 'https://www.ozon.ru/product/a-111/', '相对链接应补全为绝对 URL');
     eq(r.variantDimensions.length, 2, '变体维度数');
+    eq(v1.blackPrice, 1200, '变体黑标价 = data.price');
+    eq(v1.cardPrice, 1100, '变体实际售价(Ozon 卡价) = data.cardPrice');
+    eq(v1.originalPrice, 1500, '变体划线价 = data.originalPrice');
+    eq(v1.weightG, 1200, '变体重量：1.2 кг → 1200 г');
+    eq(v1.lengthMm, 120, '变体长：12 см → 120 мм');
+    eq(v1.widthMm, 150, '变体宽：15 см → 150 мм');
+    eq(v1.heightMm, 110, '变体高：11 см → 110 мм');
+    const v2 = r.variants.filter(v => v.sku === '222')[0];
+    eq(v2.cardPrice, null, '未下发卡价的变体应保留 null 而非补 0');
+    eq(v2.weightG, null, '未下发重量的变体应保留 null，供子页补采兜底');
   }
 
   section('降级：缺 webPrice 时从可见价文本推导黑/绿价');

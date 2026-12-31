@@ -73,7 +73,9 @@ impl CollectionWorker {
                             (Some(c), Some(r)) => {
                                 format!("¥{:.2}({:.0}₽,{})", c, r, rejection.deal_price_source)
                             }
-                            (Some(c), None) => format!("¥{:.2}({})", c, rejection.deal_price_source),
+                            (Some(c), None) => {
+                                format!("¥{:.2}({})", c, rejection.deal_price_source)
+                            }
                             _ => "-".to_string(),
                         };
                         let best_src_str = rejection

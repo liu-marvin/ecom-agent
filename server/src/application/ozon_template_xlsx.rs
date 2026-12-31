@@ -44,8 +44,6 @@ pub fn current_template_bytes() -> Vec<u8> {
 const SHEET_ENTRY: &str = "xl/worksheets/sheet1.xml";
 /// 模板前 4 行是分组标题 / 列头 / 必填标记 / 填写说明，首条数据落在 row 5。
 const FIRST_DATA_ROW: u32 = 5;
-/// 模板数据列范围 A..AK。
-const COLUMN_COUNT: u32 = 37;
 
 /// 单元格值。数值列必须写成 `<v>`（写成文本 Excel/Ozon 不认作数字，价格与尺寸校验会失败）；
 /// 文本列用 inlineStr，这样无需改动 sharedStrings.xml 即可复用模板原有共享字符串。
@@ -121,10 +119,16 @@ fn inject_rows_into_sheet_xml(xml: &str, rows: &[Vec<CellValue>]) -> Result<Stri
         .ok_or_else(|| "模板主表第 5 行占位行不完整".to_string())?;
     let styles = parse_cell_styles(placeholder);
 
+    let max_col = styles.len() as u32;
     let mut rebuilt = String::with_capacity(first_data_offset + rows.len() * 1500);
     rebuilt.push_str(&body[..first_data_offset]);
     for (i, cells) in rows.iter().enumerate() {
-        rebuilt.push_str(&build_row_xml(FIRST_DATA_ROW + i as u32, cells, &styles));
+        rebuilt.push_str(&build_row_xml(
+            FIRST_DATA_ROW + i as u32,
+            cells,
+            &styles,
+            max_col,
+        ));
     }
     Ok(format!(
         "{}{}{}",
@@ -145,7 +149,7 @@ fn extract_row(body: &str, row_num: u32) -> Option<&str> {
 /// 按占位行里 `<c>` 的出现顺序（A..AK）提取每列的 `s` 样式索引。
 /// 价格列是 `s="5"`、SKU 列是 `s="7"`，复用它们才能保持模板的边框与数字格式。
 fn parse_cell_styles(row_xml: &str) -> Vec<String> {
-    let mut styles = Vec::with_capacity(COLUMN_COUNT as usize);
+    let mut styles = Vec::new();
     let mut rest = row_xml;
     while let Some(pos) = rest.find("<c ") {
         let Some(off) = rest[pos..].find('>') else {
@@ -167,9 +171,10 @@ fn parse_cell_styles(row_xml: &str) -> Vec<String> {
 }
 
 /// 生成一行 `<row>`：列地址、样式与模板占位行一致，值按类型写 `<v>` 或 inlineStr。
-fn build_row_xml(row_num: u32, cells: &[CellValue], styles: &[String]) -> String {
+/// 按模板实际列数（`max_col`）输出每列，未映射到字段的列留空。
+fn build_row_xml(row_num: u32, cells: &[CellValue], styles: &[String], max_col: u32) -> String {
     let mut row = format!("<row r=\"{}\" ht=\"20\" customHeight=\"1\">", row_num);
-    for col in 1..=COLUMN_COUNT {
+    for col in 1..=max_col {
         let idx = (col - 1) as usize;
         let style_attr = styles
             .get(idx)
@@ -198,7 +203,7 @@ fn build_row_xml(row_num: u32, cells: &[CellValue], styles: &[String]) -> String
 }
 
 /// 1→A, 26→Z, 27→AA, 37→AK。
-fn col_letter(mut n: u32) -> String {
+pub(crate) fn col_letter(mut n: u32) -> String {
     let mut chars = Vec::new();
     while n > 0 {
         let rem = (n - 1) % 26;
@@ -210,7 +215,7 @@ fn col_letter(mut n: u32) -> String {
 
 /// XML 文本转义；顺带丢弃 XML 1.0 不允许的控制字符（商品描述里偶见），
 /// 否则会产出 Excel 无法打开的非法 xlsx。
-fn xml_escape(s: &str) -> String {
+pub(crate) fn xml_escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
         match c {
@@ -293,7 +298,7 @@ pub fn parse_type_options_from_xlsx(template: &[u8]) -> Vec<String> {
 }
 
 /// 解析 sharedStrings.xml 中所有 `<si>` 的纯文本（拼接其中所有 `<t>`）。
-fn parse_shared_strings(xml: &str) -> Vec<String> {
+pub(crate) fn parse_shared_strings(xml: &str) -> Vec<String> {
     let mut out = Vec::new();
     for si in xml.split("<si>").skip(1) {
         let body = si.split("</si>").next().unwrap_or("");
@@ -345,4 +350,102 @@ fn sheet_index_by_name(workbook: &str, name: &str) -> Option<usize> {
         }
     }
     None
+}
+
+/// 把 Excel 列字母（A, Z, AA, AK）转成 1-based 列号。
+fn col_letter_to_index(letters: &str) -> Option<usize> {
+    let mut n = 0usize;
+    for ch in letters.chars() {
+        if !ch.is_ascii_uppercase() {
+            return None;
+        }
+        n = n * 26 + (ch as u32 - b'A' as u32 + 1) as usize;
+    }
+    (n > 0).then_some(n)
+}
+
+/// 解析模板「模板」主表第 2 行（列头行），返回按列号（1-based，索引 = 列号 - 1）排列的
+/// 列头文本（`None` 表示该列无列头）。供调用方按列头把字段映射到列号，从而适配
+/// 不同分类模板的列布局（不同模板「类型*」等列位置不同）。
+pub fn parse_sheet1_headers(template: &[u8]) -> Result<Vec<Option<String>>, String> {
+    let mut archive = ZipArchive::new(std::io::Cursor::new(template))
+        .map_err(|e| format!("打开模板 xlsx 失败: {}", e))?;
+    let shared = match archive.by_name("xl/sharedStrings.xml") {
+        Ok(mut f) => {
+            let mut s = String::new();
+            std::io::Read::read_to_string(&mut f, &mut s)
+                .map_err(|e| format!("读取共享字符串失败: {}", e))?;
+            parse_shared_strings(&s)
+        }
+        Err(_) => Vec::new(),
+    };
+    let xml = match archive.by_name(SHEET_ENTRY) {
+        Ok(mut f) => {
+            let mut s = String::new();
+            std::io::Read::read_to_string(&mut f, &mut s)
+                .map_err(|e| format!("读取 sheet1 失败: {}", e))?;
+            s
+        }
+        Err(_) => return Err("模板缺少 sheet1".to_string()),
+    };
+
+    let open_tag = "<sheetData>";
+    let close_tag = "</sheetData>";
+    let body_start = xml
+        .find(open_tag)
+        .ok_or_else(|| "sheet1 缺少 <sheetData>".to_string())?
+        + open_tag.len();
+    let body_end = xml
+        .find(close_tag)
+        .ok_or_else(|| "sheet1 缺少 </sheetData>".to_string())?;
+    let body = &xml[body_start..body_end];
+
+    let start = body
+        .find(r#"<row r="2""#)
+        .ok_or_else(|| "sheet1 缺少第 2 行列头行".to_string())?;
+    let tag_end = start
+        + body[start..]
+            .find('>')
+            .ok_or_else(|| "第 2 行标签不完整".to_string())?
+        + 1;
+    let row_end = body[tag_end..]
+        .find("</row>")
+        .ok_or_else(|| "第 2 行未闭合".to_string())?;
+    let row_xml = &body[start..tag_end + row_end + "</row>".len()];
+
+    let mut headers: Vec<Option<String>> = Vec::new();
+    for seg in row_xml.split("<c ").skip(1) {
+        let col = seg
+            .split("r=\"")
+            .nth(1)
+            .and_then(|x| x.split('"').next())
+            .and_then(|x| {
+                let letters = x
+                    .split(|ch: char| !ch.is_ascii_uppercase())
+                    .next()
+                    .unwrap_or("");
+                col_letter_to_index(letters)
+            });
+        let text = seg
+            .split("t=\"s\"")
+            .nth(1)
+            .and_then(|x| x.split("<v>").nth(1))
+            .and_then(|x| x.split("</v>").next())
+            .and_then(|idx| idx.trim().parse::<usize>().ok())
+            .and_then(|idx| shared.get(idx).cloned())
+            .or_else(|| {
+                seg.split("<is><t")
+                    .nth(1)
+                    .and_then(|seg| seg.split("</t>").next())
+                    .and_then(|seg| seg.split('>').nth(1))
+                    .map(|s| s.to_string())
+            });
+        if let Some(col) = col {
+            while headers.len() < col - 1 {
+                headers.push(None);
+            }
+            headers.push(Some(text.unwrap_or_default()));
+        }
+    }
+    Ok(headers)
 }

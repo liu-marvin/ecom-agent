@@ -8,9 +8,9 @@ use std::time::Duration;
 
 use crate::application::now_str;
 use crate::browser_driver::BrowserDriver;
-use tokio::sync::mpsc;
 use crate::collectors;
 use crate::rule_engine;
+use tokio::sync::mpsc;
 
 use super::{
     CollectionCheckpoint, CollectionOrchestrator, CollectionWorker, RoundFlow, ScrollState,
@@ -281,8 +281,7 @@ impl CollectionWorker {
             .consume_pdp_stream(idx, st, &mut rx, &mut seen_prev)
             .await;
         handle.abort();
-        self.flush_api_progress(idx, st, enriched, total, hit)
-            .await;
+        self.flush_api_progress(idx, st, enriched, total, hit).await;
         if let Some(msg) = fatal {
             self.logs
                 .push(format!("[{}] [告警] PDP 面板补全终止: {}", now_str(), msg));
@@ -987,9 +986,8 @@ fn spawn_pdp_enrich(
                         .unwrap_or_default();
                     for (idx, (slot, mut item, pdp_url)) in batch.into_iter().enumerate() {
                         let entry = results.get(idx);
-                        if let Some(err) = entry
-                            .and_then(|e| e.get("error"))
-                            .and_then(|v| v.as_str())
+                        if let Some(err) =
+                            entry.and_then(|e| e.get("error")).and_then(|v| v.as_str())
                         {
                             if CollectionOrchestrator::is_control_handed_off_error(err)
                                 || CollectionOrchestrator::is_renderer_hung_error(err)
@@ -997,16 +995,20 @@ fn spawn_pdp_enrich(
                                 let _ = tx.send(Err(err.to_string())).await;
                                 return;
                             }
-                            log::warn!("[毛子ERP][PDP] 槽位 {} 打开失败 sku={}: {}", slot, item.sku, err);
+                            log::warn!(
+                                "[毛子ERP][PDP] 槽位 {} 打开失败 sku={}: {}",
+                                slot,
+                                item.sku,
+                                err
+                            );
                         }
                         let panel_data = entry
                             .and_then(|e| e.get("panel"))
                             .and_then(|p| {
-                                let found = p
-                                    .get("widgets_found")
-                                    .and_then(|v| v.as_u64())
-                                    .unwrap_or(0);
-                                let data = p.get("data").cloned().unwrap_or(serde_json::Value::Null);
+                                let found =
+                                    p.get("widgets_found").and_then(|v| v.as_u64()).unwrap_or(0);
+                                let data =
+                                    p.get("data").cloned().unwrap_or(serde_json::Value::Null);
                                 if found > 0 && data.get(item.sku.to_string()).is_some() {
                                     Some(data)
                                 } else {

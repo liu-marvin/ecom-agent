@@ -161,10 +161,27 @@ pub(crate) fn attach_category_resolution(draft: &mut Value, res: Option<Value>) 
     draft["extra_data"] = Value::Object(extra_obj);
 }
 
+/// 兼容两套键名：JS PDP 探针写 camelCase（weightG / lengthMm / originalPrice ...），
+/// 编辑器与 XLSX 导出读 snake_case（weight_g / length_mm / old_price ...）。
+/// 按 `keys` 优先级取首个存在的数值，缺失为 0（由调用方决定是否兜底）。
+fn variant_num(v: &Value, keys: &[&str]) -> f64 {
+    keys.iter()
+        .find_map(|k| v.get(k).and_then(|x| x.as_f64()))
+        .unwrap_or(0.0)
+}
+
 /// 若采集源提供多 SKU，写入草稿的 SKU 子表。
 pub(crate) async fn save_draft_skus(draft_id: i64, product: &Value, pid: i64) {
+    // 变体数据可能落在三个地方，按可信度回落：
+    //   1. `variants` 列（旧采集路径 / 草稿回显）；
+    //   2. `ozon_variants` 列（PDP 深度采集写入，字段为 JS 探针 camelCase：
+    //      price/blackPrice/cardPrice/originalPrice、weightG/lengthMm/widthMm/heightMm）；
+    //   3. `skus` 列（最早期路径）。
+    // 深度采集后 `variants` 常为 [] 而 `ozon_variants` 里才有逐 SKU 三价/规格，
+    // 故必须把 ozon_variants 放在 skus 之前，否则多 SKU 商品的草稿里全是主商品兜底值。
     let variants = product
         .get("variants")
+        .or_else(|| product.get("ozon_variants"))
         .or_else(|| product.get("skus"))
         .cloned()
         .unwrap_or(json!([]));
@@ -195,57 +212,178 @@ pub(crate) async fn save_draft_skus(draft_id: i64, product: &Value, pid: i64) {
         dim_mm("width_cm", "width_mm"),
         dim_mm("height_cm", "height_mm"),
     );
+    let rate = crate::exchange::current_rate();
     let skus: Vec<Value> = arr
         .iter()
         .enumerate()
         .map(|(idx, v)| {
-            let num = |key: &str| v.get(key).and_then(|x| x.as_f64()).unwrap_or(0.0);
-            // 竞品 PDP 不下发单个变体的价格：缺省时用商品级售价/划线价兜底，
-            // 否则 SKU 子表全是 0，编辑器里整列空白。
-            // ★ 币种纪律：主草稿 price 是卢布，回落价必须同口径。旧实现直接取
-            // `my_price`（人民币），会让 SKU 价格比主商品小 12 倍。
-            let fallback_price = product
-                .get("price_rub")
-                .and_then(|x| x.as_f64())
-                .unwrap_or_else(|| {
-                    draft_price_rub_with_rate(product, crate::exchange::current_rate())
-                });
-            let fallback_old = product
-                .get("collection_price")
-                .and_then(|x| x.as_f64())
-                .or_else(|| product.get("old_price").and_then(|x| x.as_f64()))
-                .unwrap_or(0.0);
-            let price = num("price");
-            let old_price = num("old_price");
-            json!({
-                "sku_name": v.get("sku_name")
-                    .or_else(|| v.get("name"))
-                    .cloned()
-                    .unwrap_or(json!("")),
-                "offer_id": v.get("offer_id")
-                    .or_else(|| v.get("articul"))
-                    .cloned()
-                    .unwrap_or(json!("")),
-                "barcode": v.get("barcode").cloned().unwrap_or(json!("")),
-                "image": v.get("image").cloned().unwrap_or(json!("")),
-                "images": v.get("images").cloned().unwrap_or(json!([])),
-                "purchase_price": num("purchase_price"),
-                "price": if price > 0.0 { price } else { fallback_price },
-                "old_price": if old_price > 0.0 { old_price } else { fallback_old },
-                "color_name": v.get("color_name").cloned().unwrap_or(json!("")),
-                "color": v.get("color").cloned().unwrap_or(json!("")),
-                "size": v.get("size").cloned().unwrap_or(json!("")),
-                "weight_g": num("weight_g"),
-                // 变体尺寸缺省回退到商品级采集尺寸（>0 时优先用变体自有值）。
-                "length_mm": if num("length_mm") > 0.0 { num("length_mm") } else { fb_l },
-                "width_mm": if num("width_mm") > 0.0 { num("width_mm") } else { fb_w },
-                "height_mm": if num("height_mm") > 0.0 { num("height_mm") } else { fb_h },
-                "attributes": v.get("attributes").cloned().unwrap_or(json!([])),
-                "sort_order": idx as i64,
-            })
+            let mut sku = map_variant_to_sku(v, product, fb_l, fb_w, fb_h, rate);
+            if let Some(obj) = sku.as_object_mut() {
+                obj.insert("sort_order".to_string(), json!(idx as i64));
+            }
+            sku
         })
         .collect();
     if let Err(e) = RusqliteListingDraftSkuRepository::replace_for_draft(draft_id, &skus).await {
         eprintln!("生成草稿 SKU 失败 pid={}: {}", pid, e);
+    }
+}
+
+/// 把采集端的一个变体对象映射为草稿 SKU 子表记录（纯函数，易于单测）。
+///
+/// - 价格/尺寸/重量优先取变体自有值，缺省时回落到商品级采集值；
+/// - 采不到的价格用商品级卢布售价兜底，避免 SKU 子表全 0；
+/// - 缺失的尺寸/重量保留 0，前端“变体设置”里呈现为空白，供人工补填（不编造数据）。
+fn map_variant_to_sku(
+    v: &Value,
+    product: &Value,
+    fb_l: f64,
+    fb_w: f64,
+    fb_h: f64,
+    rub_to_cny_rate: f64,
+) -> Value {
+    // ★ 币种纪律：主草稿 price 是卢布，回落价必须同口径。旧实现直接取
+    // `my_price`（人民币），会让 SKU 价格比主商品小 12 倍。
+    let fallback_price = product
+        .get("price_rub")
+        .and_then(|x| x.as_f64())
+        .unwrap_or_else(|| draft_price_rub_with_rate(product, rub_to_cny_rate));
+    let fallback_old = product
+        .get("collection_price")
+        .and_then(|x| x.as_f64())
+        .or_else(|| product.get("old_price").and_then(|x| x.as_f64()))
+        .unwrap_or(0.0);
+    let price = variant_num(v, &["price", "blackPrice"]);
+    let old_price = variant_num(v, &["old_price", "originalPrice"]);
+    let weight_g = variant_num(v, &["weight_g", "weightG"]);
+    let length_mm = variant_num(v, &["length_mm", "lengthMm"]);
+    let width_mm = variant_num(v, &["width_mm", "widthMm"]);
+    let height_mm = variant_num(v, &["height_mm", "heightMm"]);
+    json!({
+        "sku_name": v.get("sku_name")
+            .or_else(|| v.get("name"))
+            .cloned()
+            .unwrap_or(json!("")),
+        "offer_id": v.get("offer_id")
+            .or_else(|| v.get("articul"))
+            .cloned()
+            .unwrap_or(json!("")),
+        "barcode": v.get("barcode").cloned().unwrap_or(json!("")),
+        "image": v.get("image").cloned().unwrap_or(json!("")),
+        "images": v.get("images").cloned().unwrap_or(json!([])),
+        "purchase_price": variant_num(v, &["purchase_price"]),
+        "price": if price > 0.0 { price } else { fallback_price },
+        "old_price": if old_price > 0.0 { old_price } else { fallback_old },
+        "color_name": v.get("color_name").cloned().unwrap_or(json!("")),
+        "color": v.get("color").cloned().unwrap_or(json!("")),
+        "size": v.get("size").cloned().unwrap_or(json!("")),
+        "weight_g": weight_g,
+        // 变体尺寸/重量缺省回落到商品级采集值（>0 时优先用变体自有值）。
+        "length_mm": if length_mm > 0.0 { length_mm } else { fb_l },
+        "width_mm": if width_mm > 0.0 { width_mm } else { fb_w },
+        "height_mm": if height_mm > 0.0 { height_mm } else { fb_h },
+        "attributes": v.get("attributes").cloned().unwrap_or(json!([])),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn product_with() -> Value {
+        json!({
+            "price_rub": 1379.0,
+            "collection_price": 1307.0,
+        })
+    }
+
+    const TEST_RATE: f64 = 0.0893;
+
+    #[test]
+    fn test_variant_num_picks_first_present_key() {
+        let v = json!({ "price": 100.0, "blackPrice": 90.0, "weightG": 250.0 });
+        assert_eq!(variant_num(&v, &["price", "blackPrice"]), 100.0);
+        // 价格缺失时回落到 blackPrice
+        assert_eq!(
+            variant_num(&json!({ "blackPrice": 90.0 }), &["price", "blackPrice"]),
+            90.0
+        );
+        // 兼容 camelCase 与 snake_case
+        assert_eq!(variant_num(&v, &["weight_g", "weightG"]), 250.0);
+        assert_eq!(variant_num(&json!({}), &["weight_g", "weightG"]), 0.0);
+    }
+
+    #[test]
+    fn test_map_variant_to_sku_reads_ozon_variants_shape() {
+        let product = product_with();
+        let v = json!({
+            "sku": "2065026767",
+            "name": "白色",
+            "price": 1379.0,
+            "originalPrice": 2471.0,
+            "weightG": 300.0,
+            "lengthMm": 254.0,
+            "widthMm": 181.0,
+            "heightMm": 71.0,
+        });
+        // fb 尺寸均为 0，变体自有值应被采用
+        let sku = map_variant_to_sku(&v, &product, 0.0, 0.0, 0.0, TEST_RATE);
+        assert_eq!(
+            sku.get("sku_name").and_then(|x| x.as_str()).unwrap(),
+            "白色"
+        );
+        assert_eq!(sku.get("price").and_then(|x| x.as_f64()).unwrap(), 1379.0);
+        assert_eq!(
+            sku.get("old_price").and_then(|x| x.as_f64()).unwrap(),
+            2471.0
+        );
+        assert_eq!(sku.get("weight_g").and_then(|x| x.as_f64()).unwrap(), 300.0);
+        assert_eq!(
+            sku.get("length_mm").and_then(|x| x.as_f64()).unwrap(),
+            254.0
+        );
+        assert_eq!(sku.get("width_mm").and_then(|x| x.as_f64()).unwrap(), 181.0);
+        assert_eq!(sku.get("height_mm").and_then(|x| x.as_f64()).unwrap(), 71.0);
+    }
+
+    #[test]
+    fn test_map_variant_to_sku_falls_back_to_product_level() {
+        let product = product_with();
+        let v = json!({ "sku": "1", "name": "无数据变体" });
+        // 无尺寸 → 回落 fb；fb 全 0 则保留 0（不编造）；无价格 → 回落 price_rub
+        let sku = map_variant_to_sku(&v, &product, 100.0, 100.0, 100.0, TEST_RATE);
+        assert_eq!(sku.get("price").and_then(|x| x.as_f64()).unwrap(), 1379.0);
+        assert_eq!(
+            sku.get("old_price").and_then(|x| x.as_f64()).unwrap(),
+            1307.0
+        );
+        assert_eq!(sku.get("weight_g").and_then(|x| x.as_f64()).unwrap(), 0.0);
+        assert_eq!(
+            sku.get("length_mm").and_then(|x| x.as_f64()).unwrap(),
+            100.0
+        );
+    }
+
+    #[test]
+    fn test_map_variant_to_sku_snake_case_keys() {
+        let product = product_with();
+        let v = json!({
+            "sku": "2",
+            "old_price": 2000.0,
+            "weight_g": 150.0,
+            "length_mm": 300.0,
+        });
+        let sku = map_variant_to_sku(&v, &product, 0.0, 0.0, 0.0, TEST_RATE);
+        // 无 price → 回落 product price_rub 1379
+        assert_eq!(sku.get("price").and_then(|x| x.as_f64()).unwrap(), 1379.0);
+        assert_eq!(
+            sku.get("old_price").and_then(|x| x.as_f64()).unwrap(),
+            2000.0
+        );
+        assert_eq!(sku.get("weight_g").and_then(|x| x.as_f64()).unwrap(), 150.0);
+        assert_eq!(
+            sku.get("length_mm").and_then(|x| x.as_f64()).unwrap(),
+            300.0
+        );
     }
 }

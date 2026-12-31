@@ -43,7 +43,7 @@ use crate::ai::config::{Capability, ProviderConfig};
 use crate::ai::error::AiError;
 
 pub use circuit_breaker::{
-    init_circuit_breaker, circuit_breaker_registry, CircuitBreakerConfig, CircuitState,
+    circuit_breaker_registry, init_circuit_breaker, CircuitBreakerConfig, CircuitState,
 };
 pub use concurrency::{
     acquire, available_permits, count_outcome, install_limits, limit_for, run_batch,

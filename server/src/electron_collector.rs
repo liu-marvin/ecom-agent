@@ -440,7 +440,10 @@ fn parse_ozon_card(item_json: &Value) -> Option<RawOzonItem> {
 /// 新增字段放在探针里而不是 `stage1_collect.js`：后者内置在 Electron app 内，
 /// 改它必须重新打包应用；本探针经 evaluate 传入，改完立即生效。
 /// 探测失败不影响主采集结果，仅告警。
-async fn patch_list_extra(driver: &dyn BrowserDriver, items: &mut [RawOzonItem]) -> Result<(), String> {
+async fn patch_list_extra(
+    driver: &dyn BrowserDriver,
+    items: &mut [RawOzonItem],
+) -> Result<(), String> {
     // —— 列表页补充字段（划线价 / 库存）——
     // 新增的列表页字段放这里而不是改 stage1_collect.js：后者内置在 Electron app 里，
     // 改它必须重新打包应用；本探针经 evaluate 传入，改完立即生效。
@@ -917,9 +920,7 @@ impl ElectronCollector {
                 .map(|i| i.sku.to_string())
                 .collect();
             if skus.is_empty() {
-                log::info!(
-                    "[毛子ERP] 本屏暂无已就绪毛子面板 SKU，跳过列表页跟卖报价探针"
-                );
+                log::info!("[毛子ERP] 本屏暂无已就绪毛子面板 SKU，跳过列表页跟卖报价探针");
                 crate::log_latency(
                     "-",
                     "跟卖探针",
@@ -953,10 +954,7 @@ impl ElectronCollector {
                                 }
                             }
                         }
-                        log::info!(
-                            "[毛子ERP] 列表页跟卖报价分布已合并: {} 个 SKU",
-                            injected
-                        );
+                        log::info!("[毛子ERP] 列表页跟卖报价分布已合并: {} 个 SKU", injected);
                     }
                     Err(e) => {
                         let msg = e.to_string();

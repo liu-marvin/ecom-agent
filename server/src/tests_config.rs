@@ -122,7 +122,11 @@ fn source_pdp_panel_concurrency_default_and_clamp() {
     save(&json!({ "source": { "pdp_panel_concurrency": 0 } }));
     assert_eq!(source_pdp_panel_concurrency(), 1, "下限应为 1");
     save(&json!({ "source": { "pdp_panel_concurrency": 99 } }));
-    assert_eq!(source_pdp_panel_concurrency(), 3, "上限应为 3（受 page budget 约束）");
+    assert_eq!(
+        source_pdp_panel_concurrency(),
+        3,
+        "上限应为 3（受 page budget 约束）"
+    );
 }
 
 /// 每屏毛子面板等待策略的纯收敛：默认启用，超时/间隔受上下界且不高于超时。

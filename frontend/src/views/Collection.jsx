@@ -2286,22 +2286,44 @@ export default function Collection({ onEdit, onOpenDrafts }) {
                         {pdpDims.map((d, i) => (
                           <th key={i}>{d.name}</th>
                         ))}
-                        <th>价格</th>
+                        <th>划线价</th>
+                        <th>黑标价</th>
+                        <th>实际售价</th>
+                        <th>长×宽×高</th>
+                        <th>重量(g)</th>
                         <th>可售性</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {pdpVariants.map((v, i) => (
-                        <tr key={v.sku || i} className={v.active ? 'active' : ''}>
-                          <td className="mono">{v.sku || '—'}</td>
-                          <td title={v.name}>{v.name || '—'}</td>
-                          {pdpDims.map((d, di) => (
-                            <td key={di}>{(v.aspectValues || {})[d.name] || '—'}</td>
-                          ))}
-                          <td className="num">{moneyCur(v.price, detail.price_currency)}</td>
-                          <td>{v.availability || (v.active ? '当前选中' : '—')}</td>
-                        </tr>
-                      ))}
+                      {pdpVariants.map((v, i) => {
+                        const cur = detail.price_currency;
+                        const hasDims = [v.lengthMm, v.widthMm, v.heightMm].every((x) => Number(x) > 0);
+                        return (
+                          <tr key={v.sku || i} className={v.active ? 'active' : ''}>
+                            <td className="mono">{v.sku || '—'}</td>
+                            <td title={v.name}>{v.name || '—'}</td>
+                            {pdpDims.map((d, di) => (
+                              <td key={di}>{(v.aspectValues || {})[d.name] || '—'}</td>
+                            ))}
+                            <td className="num">
+                              {moneyCur(v.originalPrice ?? v.old_price, cur)}
+                            </td>
+                            <td className="num">
+                              {moneyCur(v.blackPrice ?? v.price, cur)}
+                            </td>
+                            <td className="num">
+                              {moneyCur(v.cardPrice ?? v.greenPrice, cur)}
+                            </td>
+                            <td className="num">
+                              {hasDims ? `${v.lengthMm}×${v.widthMm}×${v.heightMm} mm` : '—'}
+                            </td>
+                            <td className="num">
+                              {Number(v.weightG) > 0 ? v.weightG : '—'}
+                            </td>
+                            <td>{v.availability || (v.active ? '当前选中' : '—')}</td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>

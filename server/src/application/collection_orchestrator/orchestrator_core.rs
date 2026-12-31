@@ -40,10 +40,7 @@ pub(crate) enum PanelDecision {
 /// - `Present` + 销量>0 → Keep
 /// - `Present` + 销量<=0/缺失 → DiscardNoValue（本来没值，不放过）
 /// - `NotChecked` → KeepUnchecked（未走补全链路，向后兼容）
-pub(crate) fn decide_by_panel(
-    state: MaoziPanelState,
-    monthly_sales: Option<i64>,
-) -> PanelDecision {
+pub(crate) fn decide_by_panel(state: MaoziPanelState, monthly_sales: Option<i64>) -> PanelDecision {
     match state {
         MaoziPanelState::Absent => PanelDecision::DeferNotLoaded,
         MaoziPanelState::Present => match monthly_sales {

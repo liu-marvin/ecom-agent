@@ -725,6 +725,16 @@ export const api = {
     const q = Array.isArray(ids) ? ids.join(',') : String(ids);
     let url = `${BASE}/listing-drafts/export-xlsx?ids=` + encodeURIComponent(q);
     if (type) url += '&type=' + encodeURIComponent(type);
+    // 浏览器直连时由前端 <a download> 兜底下载，后端无需落盘副本（避免同机下载目录出现重复文件）；
+    // Tauri 桌面端由后端落盘，前端不触发浏览器下载。
+    if (!isTauri()) url += '&_browser=1';
+    return fetchAttachmentExport(url);
+  },
+  // 逐 SKU 采集明细 xlsx（三价 / 变体维度 / 长宽高 / 重量），与官方模板分开下载。
+  exportDraftDetailXlsx: async (ids = []) => {
+    const q = Array.isArray(ids) ? ids.join(',') : String(ids);
+    let url = `${BASE}/listing-drafts/export-detail-xlsx?ids=` + encodeURIComponent(q);
+    if (!isTauri()) url += '&_browser=1';
     return fetchAttachmentExport(url);
   },
   getDraftTypeOptions: () => req('GET', '/listing-drafts/type-options'),

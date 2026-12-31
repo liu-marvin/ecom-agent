@@ -33,6 +33,22 @@ impl SourcingService {
 
         // 毛子 ERP 面板数据：有则解析写入，无则保留默认值/空 JSON。
         let maozi = MaoziColumns::from_panel(it.maozi.as_ref());
+        // 品牌：优先毛子 ERP 面板，其次 PDP 深采，兜底「无品牌」。
+        // 供品牌白名单/黑名单门禁与采集箱展示使用。
+        let brand = it
+            .maozi
+            .as_ref()
+            .map(|m| m.brand.trim())
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                it.pdp
+                    .as_ref()
+                    .map(|p| p.brand.trim())
+                    .filter(|s| !s.is_empty())
+            })
+            .unwrap_or("无品牌");
+        let brand_link = it.pdp.as_ref().map(|p| p.brand_link.as_str()).unwrap_or("");
+        let brand_id = it.pdp.as_ref().map(|p| p.brand_id).unwrap_or(0);
         // 发货模式：优先取毛子 ERP 面板数据，其次取 Ozon 原始采集值
         let shipping_mode = if !maozi.shipping_mode.is_empty() {
             maozi.shipping_mode.clone()
@@ -115,13 +131,13 @@ impl SourcingService {
             // 发货区域（中国跨境准入）：供采集箱徽章与草稿跟卖校验使用。
             json!(&it.delivery_scope),
             json!(&it.origin_country),
-            // 品牌：所有采集商品统一写死为"无品牌"。
+            // 品牌：毛子面板 / PDP 深采真实品牌，兜底「无品牌」。
             // ⚠️ 必须与 PRODUCT_COLUMNS 中 brand 的位置严格对齐：曾因把这三个值放在
             // listing_status 之后、而列名却在末尾，导致 zip 后整段列错位 3 位
             // （SKU 落进 rating、URL 落进 review_count、月销 JSON 落进 monthly_sales）。
-            json!("无品牌"),
-            json!(""),
-            json!(0i64),
+            json!(brand),
+            json!(brand_link),
+            json!(brand_id),
             // characteristics：Ozon 商品特性（Характеристики），主采集（列表页）拿不到，
             // 由 PDP 深采回写，此处留空对象占位。
             json!("{}"),
