@@ -25,6 +25,7 @@ const DEFAULT_AI_FLAGS = {
 };
 const EMPTY_IMAGE_PROVIDER = {
   provider: 'openai',
+  base_url: '',
   api_key: '',
   model: 'dall-e-3',
 };
@@ -647,6 +648,11 @@ export default function Settings() {
             onChange={(e) => { setImageProvider({ ...imageProvider, provider: e.target.value }); setDbDirty(d => ({ ...d, imageProvider: true })); }}>
             <option value="openai">OpenAI</option>
           </select>
+        </Field>
+        <Field label="Base URL" hint="留空使用服务商默认地址；支持自建中转网关或第三方兼容接口">
+          <input className="cfg-input" value={imageProvider.base_url}
+            placeholder="https://api.openai.com/v1"
+            onChange={(e) => { setImageProvider({ ...imageProvider, base_url: e.target.value }); setDbDirty(d => ({ ...d, imageProvider: true })); }} />
         </Field>
         <Field label="API Key" hint="若与 LLM 相同可留空，使用 LLM 配置">
           <div className="cfg-pwd-wrap">
